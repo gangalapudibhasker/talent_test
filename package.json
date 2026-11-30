@@ -1,0 +1,20 @@
+{
+  "name": "talent-test-platform",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Multi-organisation Talent Test Management Platform on Google Apps Script, Sheets and Drive",
+  "scripts": {
+    "build:schema": "node tools/build-schema.js",
+    "lint:branding": "node tools/branding-lint.js",
+    "test": "npm run build:schema && npm run lint:branding && jest",
+    "push:dev": "npm run build:schema && cp deployment/.clasp.dev.json .clasp.json && clasp push",
+    "push:prod": "npm run build:schema && cp deployment/.clasp.prod.json .clasp.json && clasp push"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": ["**/tests/unit/**/*.test.js"]
+  }
+}

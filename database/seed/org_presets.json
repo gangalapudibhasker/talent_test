@@ -1,0 +1,15 @@
+{
+  "_about": "Ready-made organisation choices. Data only: the platform administrator can add, rename, reorder or hide presets in the ORG_PRESETS sheet. No academic year here; it is entered per exam.",
+  "presets": [
+    { "display_name": "Andhra Pradesh Mathematics Forum", "suggested_short_name": "APMF", "subject_discipline": "Mathematics", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "Biological Science Forum", "suggested_short_name": "BSF", "subject_discipline": "Biological Science", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "Physical Science Forum", "suggested_short_name": "PSF", "subject_discipline": "Physical Science", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "Hindi Teachers Forum", "suggested_short_name": "HTF", "subject_discipline": "Hindi", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "English Teachers Forum", "suggested_short_name": "ETF", "subject_discipline": "English", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "Telugu Teachers Forum", "suggested_short_name": "TTF", "subject_discipline": "Telugu", "org_type": "SUBJECT_FORUM" },
+    { "display_name": "Private School Management", "suggested_short_name": "PSM", "subject_discipline": "Multiple subjects", "org_type": "SCHOOL_MANAGEMENT" },
+    { "display_name": "Gurukula Teachers Association", "suggested_short_name": "GTA", "subject_discipline": "Multiple subjects", "org_type": "TEACHERS_ASSOCIATION" },
+    { "display_name": "Model School Teachers Association", "suggested_short_name": "MSTA", "subject_discipline": "Multiple subjects", "org_type": "TEACHERS_ASSOCIATION" },
+    { "display_name": "Other Educational Organizations", "suggested_short_name": "", "subject_discipline": "", "org_type": "OTHER", "is_other_option": true }
+  ]
+}

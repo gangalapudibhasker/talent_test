@@ -1,0 +1,148 @@
+<script>
+(function () {
+  'use strict';
+  var state = { orgCode: (window.APP_BOOT && window.APP_BOOT.orgCode) || '', token: null, otpChallenge: null, me: null };
+  var TOKEN_KEY = 'tt_session';
+
+  function $(id) { return document.getElementById(id); }
+  function show(id) { $(id).classList.remove('hidden'); }
+  function hide(id) { $(id).classList.add('hidden'); }
+
+  try { state.token = sessionStorage.getItem(TOKEN_KEY); } catch (e) { state.token = null; }
+
+  /** Calls the single backend API. Resolves with data, rejects with { code, message }. */
+  function call(action, payload) {
+    return new Promise(function (resolve, reject) {
+      google.script.run
+        .withSuccessHandler(function (res) { res && res.ok ? resolve(res.data) : reject(res ? res.error : { code: 'INTERNAL', message: 'No response' }); })
+        .withFailureHandler(function (err) { reject({ code: 'NETWORK', message: 'Could not reach the server. Check your connection and try again.' }); })
+        .api(action, payload || {}, state.token);
+    });
+  }
+
+  function setBusy(form, busy) {
+    var b = form.querySelector('button[type=submit]');
+    if (b) b.disabled = busy;
+  }
+
+  function saveToken(t) {
+    state.token = t;
+    try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage unavailable */ }
+  }
+
+  function applyBranding(p) {
+    $('orgTitle').textContent = p.headerTitle || p.fullName;
+    $('orgSubtitle').textContent = [p.fullNameTe, p.fullNameHi].filter(Boolean).join(' · ');
+    if (p.primaryColour) document.documentElement.style.setProperty('--brand', p.primaryColour);
+    document.title = p.headerTitle || p.fullName;
+  }
+
+  function showLogin(platformOnly) {
+    hide('orgChooser'); hide('homeCard'); show('loginCard');
+    ['studentForm', 'staffForm', 'platformForm', 'otpForm'].forEach(hide);
+    if (platformOnly) { hide('tabStudent'); hide('tabStaff'); show('platformForm'); }
+    else { show('tabStudent'); show('tabStaff'); selectTab('student'); }
+  }
+
+  function selectTab(which) {
+    var student = which === 'student';
+    $('tabStudent').classList.toggle('active', student);
+    $('tabStaff').classList.toggle('active', !student);
+    $('tabStudent').setAttribute('aria-selected', String(student));
+    $('tabStaff').setAttribute('aria-selected', String(!student));
+    student ? (show('studentForm'), hide('staffForm')) : (hide('studentForm'), show('staffForm'));
+    $('loginError').textContent = '';
+  }
+
+  function onLoggedIn(data) {
+    if (data.otpRequired) {
+      state.otpChallenge = data.challengeId;
+      ['studentForm', 'staffForm', 'platformForm'].forEach(hide);
+      show('otpForm');
+      return;
+    }
+    saveToken(data.token);
+    showHome(data.me);
+  }
+
+  function showHome(me) {
+    state.me = me;
+    hide('loginCard'); hide('orgChooser'); show('homeCard');
+    $('homeTitle').textContent = 'Welcome, ' + me.name;
+    $('whoami').textContent = 'Signed in as ' + me.roles.join(', ') + (me.orgCode ? ' · ' + me.orgCode : '');
+    if (me.permissions.indexOf('PLATFORM.HEALTH.VIEW') !== -1) { show('healthBox'); loadHealth(); } else { hide('healthBox'); }
+  }
+
+  function loadHealth() {
+    $('healthOut').textContent = 'Loading…';
+    call('platform.health').then(function (h) { $('healthOut').textContent = JSON.stringify(h, null, 2); })
+      .catch(function (e) { $('healthOut').textContent = e.message; });
+  }
+
+  function fail(e) { $('loginError').textContent = e.message || 'Sign-in failed'; }
+
+  function submitter(form, action, payloadFn) {
+    $(form).addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      setBusy($(form), true);
+      $('loginError').textContent = '';
+      call(action, payloadFn()).then(onLoggedIn).catch(fail).then(function () { setBusy($(form), false); });
+    });
+  }
+
+  submitter('studentForm', 'auth.loginStudent', function () {
+    return { orgCode: state.orgCode, registrationNumber: $('regNo').value.trim(), pin: $('pin').value };
+  });
+  submitter('staffForm', 'auth.loginStaff', function () {
+    return { orgCode: state.orgCode, email: $('email').value.trim(), password: $('password').value };
+  });
+  submitter('platformForm', 'auth.loginPlatform', function () {
+    return { email: $('pEmail').value.trim(), password: $('pPassword').value };
+  });
+  submitter('otpForm', 'auth.verifyOtp', function () {
+    return { challengeId: state.otpChallenge, code: $('otp').value.trim() };
+  });
+
+  $('tabStudent').addEventListener('click', function () { selectTab('student'); });
+  $('tabStaff').addEventListener('click', function () { selectTab('staff'); });
+  $('healthRefresh').addEventListener('click', loadHealth);
+  $('platformLink').addEventListener('click', function (ev) { ev.preventDefault(); showLogin(true); });
+  $('orgContinue').addEventListener('click', function () {
+    state.orgCode = $('orgSelect').value;
+    if (!state.orgCode) return;
+    call('org.publicProfile', { orgCode: state.orgCode }).then(function (p) { applyBranding(p); showLogin(false); }).catch(fail);
+  });
+  $('logoutBtn').addEventListener('click', function () {
+    call('auth.logout', { clientRequestId: String(Date.now()) }).catch(function () {}).then(function () {
+      saveToken(null);
+      state.orgCode ? showLogin(false) : boot();
+    });
+  });
+
+  function boot() {
+    if (state.token) {
+      call('auth.me').then(showHome).catch(function () { saveToken(null); boot(); });
+      return;
+    }
+    if (state.orgCode) {
+      call('org.publicProfile', { orgCode: state.orgCode })
+        .then(function (p) { applyBranding(p); showLogin(false); })
+        .catch(function () { state.orgCode = ''; boot(); });
+      return;
+    }
+    call('org.listActive').then(function (list) {
+      var sel = $('orgSelect');
+      sel.innerHTML = '';
+      list.forEach(function (o) {
+        var opt = document.createElement('option');
+        opt.value = o.orgCode;
+        opt.textContent = o.fullName;
+        sel.appendChild(opt);
+      });
+      hide('loginCard'); hide('homeCard'); show('orgChooser');
+    }).catch(function () { hide('loginCard'); show('orgChooser'); });
+  }
+
+  boot();
+})();
+</script>

@@ -1,0 +1,50 @@
+{
+  "_about": "Role-permission matrix as data. scope_level says how far a role's assignment reaches. Permission codes are checked by Authorization.gs; anything not listed is denied.",
+  "roles": [
+    { "role_code": "PLATFORM_ADMIN", "role_name": "Platform administrator", "scope_level": "PLATFORM" },
+    { "role_code": "ORG_ADMIN", "role_name": "Organisation administrator", "scope_level": "ORG" },
+    { "role_code": "DISTRICT_ADMIN", "role_name": "District administrator", "scope_level": "DISTRICT" },
+    { "role_code": "MANDAL_COORDINATOR", "role_name": "Mandal coordinator", "scope_level": "MANDAL" },
+    { "role_code": "SCHOOL_COORDINATOR", "role_name": "School coordinator / teacher", "scope_level": "SCHOOL" },
+    { "role_code": "GUIDE_TEACHER", "role_name": "Guide teacher", "scope_level": "GUIDED_STUDENTS" },
+    { "role_code": "EVALUATOR", "role_name": "Examination committee / evaluator", "scope_level": "ASSIGNED" },
+    { "role_code": "STUDENT", "role_name": "Student", "scope_level": "OWN" }
+  ],
+  "permissions": {
+    "PLATFORM_ADMIN": [
+      "PLATFORM.ORG.MANAGE", "PLATFORM.PRESET.MANAGE", "PLATFORM.GEO.MANAGE", "PLATFORM.BACKUP.RUN", "PLATFORM.ARCHIVE.RUN",
+      "PLATFORM.RESET.APPROVE", "PLATFORM.HEALTH.VIEW", "PLATFORM.AUDIT.VIEW", "AUTH.SELF"
+    ],
+    "ORG_ADMIN": [
+      "AUTH.SELF", "ORG.SETTINGS.MANAGE", "USER.MANAGE", "ROLE.ASSIGN", "STUDENT.REGISTER", "STUDENT.VIEW", "STUDENT.VERIFY",
+      "STUDENT.CONTACT.VIEW_FULL", "EXAM.MANAGE", "EXAM.CONTROL", "EXAM.END_SESSIONS", "PAPER.MANAGE", "PAPER.VIEW_BEFORE_EXAM",
+      "QUESTION.MANAGE", "ACTIVITY.VIEW", "INTEGRITY.REVIEW", "INTEGRITY.DECIDE", "RESULT.COMPUTE", "RESULT.APPROVE", "RESULT.VIEW",
+      "RESULT.HOLD.PROPOSE", "RESULT.HOLD.APPROVE", "RESULT.HOLD.DECIDE", "CERT.TEMPLATE.MANAGE", "CERT.APPROVE", "CERT.DOWNLOAD",
+      "CERT.REVOKE", "NOTIFY.TEMPLATE.MANAGE", "NOTIFY.SEND", "NOTIFY.VIEW", "EXPORT.RUN", "EXPORT.CONTACTS", "AUDIT.VIEW",
+      "ARCHIVE.REQUEST", "RESET.REQUEST"
+    ],
+    "DISTRICT_ADMIN": [
+      "AUTH.SELF", "USER.MANAGE", "ROLE.ASSIGN", "STUDENT.REGISTER", "STUDENT.VIEW", "STUDENT.VERIFY", "STUDENT.CONTACT.VIEW_FULL",
+      "EXAM.CONTROL", "ACTIVITY.VIEW", "INTEGRITY.REVIEW", "INTEGRITY.DECIDE", "RESULT.COMPUTE", "RESULT.APPROVE", "RESULT.VIEW",
+      "RESULT.HOLD.PROPOSE", "RESULT.HOLD.APPROVE", "CERT.APPROVE", "CERT.DOWNLOAD", "NOTIFY.SEND", "NOTIFY.VIEW", "EXPORT.RUN",
+      "AUDIT.VIEW"
+    ],
+    "MANDAL_COORDINATOR": [
+      "AUTH.SELF", "STUDENT.REGISTER", "STUDENT.VIEW", "STUDENT.VERIFY", "STUDENT.CONTACT.VIEW_FULL", "RESULT.VIEW", "CERT.DOWNLOAD",
+      "NOTIFY.VIEW", "EXPORT.RUN"
+    ],
+    "SCHOOL_COORDINATOR": [
+      "AUTH.SELF", "STUDENT.REGISTER", "STUDENT.VIEW", "STUDENT.CONTACT.VIEW_FULL", "RESULT.VIEW", "CERT.DOWNLOAD", "NOTIFY.VIEW",
+      "EXPORT.RUN"
+    ],
+    "GUIDE_TEACHER": [
+      "AUTH.SELF", "STUDENT.VIEW", "RESULT.VIEW", "CERT.DOWNLOAD"
+    ],
+    "EVALUATOR": [
+      "AUTH.SELF", "ACTIVITY.VIEW", "INTEGRITY.REVIEW", "RESULT.HOLD.PROPOSE", "RESULT.VIEW"
+    ],
+    "STUDENT": [
+      "AUTH.SELF", "EXAM.TAKE", "RESULT.VIEW_OWN", "CERT.DOWNLOAD_OWN", "PREFERENCES.MANAGE_OWN"
+    ]
+  }
+}

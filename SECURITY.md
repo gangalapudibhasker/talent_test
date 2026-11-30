@@ -1,0 +1,40 @@
+# Security model (Phase 2)
+
+## Deployment
+- The web app runs as the deploying account and is open to anyone with the link, because most students
+  have no Google account. All protection is inside the application.
+- The spreadsheets and Drive folders are owned by the deploying account and shared with nobody.
+  Staff never edit sheets directly.
+- Turn on 2-step verification and a recovery phone for the deploying account before any live exam.
+
+## Entry points
+- The browser may call only `doGet` and `api`. Every other top-level function either refuses to run
+  outside the editor (`setupPlatform`, `upgradeAllFiles`, `devSeedSampleData` check that the signed-in
+  user is the script owner) or checks it was started by its own trigger (`masterTick`).
+- `api(action, payload, token)` accepts only actions listed in `Router.gs`. Each action declares a
+  permission code; unknown actions, including names like `constructor`, are refused.
+
+## Sign-in
+- Students: organisation code + registration number + PIN. Staff: organisation code + email + password.
+  Platform administrators: email + password. Email one-time codes can be required per user.
+- PINs and passwords are stored as salted, iterated SHA-256 hashes. Wrong details always give the same
+  message. Five failures lock the account for 15 minutes; logins are also rate-limited per account.
+- Sessions are random 256-bit tokens. The server keeps the session in CacheService under the token's hash,
+  with a sliding expiry (staff 2 hours, students 5 hours, platform 1 hour).
+
+## Organisation isolation
+- The organisation comes from the session, never from the request.
+- `Db.forOrg(orgId)` filters every read by `org_id`, stamps every insert, and refuses to write or update
+  another organisation's rows (`ORG_DENIED`). Each organisation also has its own Core and Comms files.
+- Platform administrators have no permission to read organisation data.
+
+## Integrity
+- Optimistic locking (`row_version`) prevents silent overwrites. Log sheets are append-only.
+- Writes accept a `clientRequestId`; a repeat returns the first result instead of writing again.
+- Every write, login and denial is audited. Audit failures never block the user; they are retried.
+- Unexpected errors return a reference number, never internal details.
+
+## Tested
+See `tests/unit/`: 46 tests cover login, lockout, OTP, session expiry, logout, organisation isolation
+(reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
+optimistic locking, backup and the trigger guard.

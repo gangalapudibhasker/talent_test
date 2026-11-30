@@ -1,0 +1,313 @@
+/**
+ * The only doorway to the data.
+ *
+ *   Db.platform()               tables in the Platform file (no organisation filter)
+ *   Db.forOrg(orgId)            tables in that organisation's Core and Comms files
+ *   Db.forOrg(orgId).exam(id)   tables in an examination's Exam and Activity files
+ *
+ * Organisation isolation (architecture: "Backend isolation by organisation ID"):
+ *   - every read through an org-scoped table returns only rows whose org_id matches;
+ *   - every insert is stamped with that org_id; a different org_id is refused (ORG_DENIED);
+ *   - updating a row of another organisation is refused (ORG_DENIED) and the row is untouched.
+ * The organisation always comes from the server-side session, never from the browser.
+ */
+var Db = (function () {
+
+  // Per-execution caches. Apps Script starts a fresh global scope for each request.
+  var spreadsheetCache = {};
+  var orgCache = {};
+
+  function openSpreadsheet(id) {
+    if (!id) throw new AppError('DB_NOT_CONFIGURED', 'Spreadsheet is not configured');
+    if (!spreadsheetCache[id]) spreadsheetCache[id] = SpreadsheetApp.openById(id);
+    return spreadsheetCache[id];
+  }
+
+  // ------------------------------------------------------------ value conversion
+  function toCell(col, value) {
+    if (value === undefined || value === null) return '';
+    switch (col.type) {
+      case 'json': return typeof value === 'string' ? value : JSON.stringify(value);
+      case 'boolean': return value === true || value === 'TRUE' || value === 'true';
+      case 'number': return value === '' ? '' : Number(value);
+      case 'datetime': return value instanceof Date ? value.toISOString() : String(value);
+      default: return String(value);
+    }
+  }
+
+  function fromCell(col, value) {
+    if (value === '' || value === null || value === undefined) {
+      if (col.type === 'boolean') return false;
+      if (col.type === 'json') return null;
+      return col.type === 'number' ? null : '';
+    }
+    switch (col.type) {
+      case 'json':
+        if (typeof value !== 'string') return value;
+        try { return JSON.parse(value); } catch (e) { return value; }
+      case 'boolean': return value === true || value === 'TRUE' || value === 'true';
+      case 'number': return Number(value);
+      case 'datetime': return value instanceof Date ? value.toISOString() : String(value);
+      default: return String(value);
+    }
+  }
+
+  // ------------------------------------------------------------ Table
+  function Table(spreadsheetId, sheetName, orgId) {
+    this.def = Schema.def(sheetName);
+    this.sheetName = sheetName;
+    this.spreadsheetId = spreadsheetId;
+    this.orgId = orgId || null;
+    this._rows = null;
+    this._header = null;
+  }
+
+  Table.prototype._sheet = function () {
+    var sheet = openSpreadsheet(this.spreadsheetId).getSheetByName(this.sheetName);
+    if (!sheet) throw new AppError('DB_SHEET_MISSING', 'Sheet ' + this.sheetName + ' is missing; run setup');
+    return sheet;
+  };
+
+  Table.prototype._colDef = function (name) {
+    for (var i = 0; i < this.def.columns.length; i++) if (this.def.columns[i].name === name) return this.def.columns[i];
+    return { name: name, type: 'string' };
+  };
+
+  /** Reads the whole sheet once per execution. Rows carry a transient __row number used only for writing back. */
+  Table.prototype._load = function () {
+    if (this._rows) return this._rows;
+    var sheet = this._sheet();
+    var lastRow = sheet.getLastRow();
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var values = lastRow >= 1 ? sheet.getRange(1, 1, lastRow, lastCol).getValues() : [[]];
+    var header = values[0].map(String);
+    this._header = header;
+    var rows = [];
+    for (var r = 1; r < values.length; r++) {
+      var obj = { __row: r + 1 };
+      var empty = true;
+      for (var c = 0; c < header.length; c++) {
+        if (!header[c]) continue;
+        var v = values[r][c];
+        if (v !== '' && v !== null) empty = false;
+        obj[header[c]] = fromCell(this._colDef(header[c]), v);
+      }
+      if (!empty) rows.push(obj);
+    }
+    this._rows = rows;
+    return rows;
+  };
+
+  Table.prototype._visible = function (row) {
+    return !this.def.orgScoped || !this.orgId || row.org_id === this.orgId;
+  };
+
+  function strip(row) {
+    var out = {};
+    Object.keys(row).forEach(function (k) { if (k !== '__row') out[k] = row[k]; });
+    return out;
+  }
+
+  function matches(row, filter) {
+    if (!filter) return true;
+    if (typeof filter === 'function') return !!filter(row);
+    return Object.keys(filter).every(function (k) { return row[k] === filter[k]; });
+  }
+
+  /** Returns matching rows (copies). filter: object of exact values, or a predicate. */
+  Table.prototype.find = function (filter, options) {
+    var self = this;
+    var out = this._load().filter(function (row) { return self._visible(row) && matches(row, filter); }).map(strip);
+    if (options && options.limit) {
+      var offset = options.offset || 0;
+      out = out.slice(offset, offset + options.limit);
+    }
+    return out;
+  };
+
+  Table.prototype.findOne = function (filter) {
+    var rows = this.find(filter);
+    return rows.length ? rows[0] : null;
+  };
+
+  Table.prototype.get = function (id) {
+    var pk = this.def.pk;
+    var f = {}; f[pk] = id;
+    return this.findOne(f);
+  };
+
+  Table.prototype.count = function (filter) { return this.find(filter).length; };
+
+  Table.prototype._prepareInsert = function (data, actor) {
+    var d = this.def;
+    var row = Utils.clone(data || {});
+    if (d.orgScoped && this.orgId) {
+      if (row.org_id && row.org_id !== this.orgId) {
+        throw new AppError('ORG_DENIED', 'A record cannot be written for another organisation');
+      }
+      row.org_id = this.orgId;
+    }
+    if (!row[d.pk]) {
+      if (!d.prefix) throw new AppError('DB_PK_REQUIRED', d.pk + ' is required for ' + this.sheetName);
+      row[d.pk] = Utils.newId(d.prefix);
+    }
+    var now = Utils.nowIso();
+    row.created_at = row.created_at || now;
+    row.created_by = row.created_by || actor || 'system';
+    if (!d.log) {
+      row.updated_at = now;
+      row.updated_by = actor || 'system';
+      row.row_version = 1;
+      row.status = row.status || 'ACTIVE';
+    }
+    d.columns.forEach(function (c) {
+      if (c.required && (row[c.name] === undefined || row[c.name] === null || row[c.name] === '')) {
+        throw new AppError('VALIDATION_FAILED', this.sheetName + '.' + c.name + ' is required');
+      }
+    }, this);
+    return row;
+  };
+
+  Table.prototype._toValues = function (row) {
+    var header = this._header || this._load() && this._header;
+    var self = this;
+    return header.map(function (h) { return h ? toCell(self._colDef(h), row[h]) : ''; });
+  };
+
+  /** Inserts one row and returns it. Refuses a duplicate primary key. */
+  Table.prototype.insert = function (data, actor) {
+    var row = this._prepareInsert(data, actor);
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      this._rows = null;
+      this._load();
+      var pk = this.def.pk;
+      if (this._rows.some(function (r) { return r[pk] === row[pk]; })) {
+        throw new AppError('DB_DUPLICATE_KEY', 'Duplicate ' + pk + ' ' + row[pk]);
+      }
+      this._sheet().appendRow(this._toValues(row));
+      this._rows = null;
+    } finally {
+      lock.releaseLock();
+    }
+    return row;
+  };
+
+  /** Inserts many rows with one write. All rows are validated before anything is written. */
+  Table.prototype.insertMany = function (list, actor) {
+    var self = this;
+    var rows = (list || []).map(function (d) { return self._prepareInsert(d, actor); });
+    if (!rows.length) return [];
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      this._rows = null;
+      this._load();
+      var sheet = this._sheet();
+      var values = rows.map(function (r) { return self._toValues(r); });
+      sheet.getRange(sheet.getLastRow() + 1, 1, values.length, values[0].length).setValues(values);
+      this._rows = null;
+    } finally {
+      lock.releaseLock();
+    }
+    return rows;
+  };
+
+  /**
+   * Updates one row. `expectedVersion` (optional) gives optimistic locking: if someone else
+   * saved the row in the meantime, VERSION_CONFLICT is raised and nothing is written.
+   */
+  Table.prototype.update = function (id, patch, actor, expectedVersion) {
+    var d = this.def;
+    if (d.log) throw new AppError('DB_APPEND_ONLY', this.sheetName + ' is append-only');
+    if (patch && patch[d.pk] && patch[d.pk] !== id) throw new AppError('VALIDATION_FAILED', 'Primary key cannot change');
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      this._rows = null;
+      var rows = this._load();
+      var current = null;
+      for (var i = 0; i < rows.length; i++) if (rows[i][d.pk] === id) { current = rows[i]; break; }
+      if (!current) throw new AppError('NOT_FOUND', this.sheetName + ' ' + id + ' not found');
+      if (d.orgScoped && this.orgId && current.org_id !== this.orgId) {
+        throw new AppError('ORG_DENIED', 'This record belongs to another organisation');
+      }
+      if (patch && patch.org_id && patch.org_id !== current.org_id) {
+        throw new AppError('ORG_DENIED', 'A record cannot be moved to another organisation');
+      }
+      if (expectedVersion !== undefined && expectedVersion !== null && Number(current.row_version) !== Number(expectedVersion)) {
+        throw new AppError('VERSION_CONFLICT', 'This record was changed by someone else. Reload and try again.');
+      }
+      var next = strip(current);
+      Object.keys(patch || {}).forEach(function (k) { next[k] = patch[k]; });
+      next.updated_at = Utils.nowIso();
+      next.updated_by = actor || 'system';
+      next.row_version = (Number(current.row_version) || 0) + 1;
+      var values = this._toValues(next);
+      this._sheet().getRange(current.__row, 1, 1, values.length).setValues([values]);
+      this._rows = null;
+      return next;
+    } finally {
+      lock.releaseLock();
+    }
+  };
+
+  // ------------------------------------------------------------ factories
+  function platform() {
+    var id = Config.platformFileId();
+    return {
+      table: function (name) {
+        if (Schema.def(name).file !== 'PLATFORM') throw new AppError('DB_WRONG_FILE', name + ' is not a Platform sheet');
+        return new Table(id, name, null);
+      }
+    };
+  }
+
+  function loadOrg(orgId) {
+    if (!orgCache[orgId]) {
+      var org = platform().table('ORGANIZATIONS').get(orgId);
+      if (!org || org.status === 'INACTIVE') throw new AppError('ORG_NOT_FOUND', 'Organisation not found or inactive');
+      orgCache[orgId] = org;
+    }
+    return orgCache[orgId];
+  }
+
+  function forOrg(orgId) {
+    if (!orgId) throw new AppError('ORG_REQUIRED', 'No organisation in this session');
+    var org = loadOrg(orgId);
+    var api = {
+      orgId: orgId,
+      org: org,
+      table: function (name) {
+        var kind = Schema.def(name).file;
+        if (kind === 'CORE') return new Table(org.core_file_id, name, orgId);
+        if (kind === 'COMMS') return new Table(org.comms_file_id, name, orgId);
+        throw new AppError('DB_WRONG_FILE', name + ' is not an organisation sheet; use exam() or platform()');
+      },
+      /** Tables of one examination. The exam must belong to this organisation. */
+      exam: function (examId) {
+        var exam = api.table('EXAMINATIONS').get(examId);
+        if (!exam) throw new AppError('NOT_FOUND', 'Examination not found in this organisation');
+        return {
+          exam: exam,
+          table: function (name) {
+            var kind = Schema.def(name).file;
+            if (kind === 'EXAM') return new Table(exam.exam_file_id, name, orgId);
+            if (kind === 'ACTIVITY') return new Table(exam.activity_file_id, name, orgId);
+            throw new AppError('DB_WRONG_FILE', name + ' is not an examination sheet');
+          }
+        };
+      }
+    };
+    return api;
+  }
+
+  return {
+    platform: platform,
+    forOrg: forOrg,
+    /** Clears per-execution caches (used by tests and after provisioning). */
+    reset: function () { spreadsheetCache = {}; orgCache = {}; },
+    _Table: Table
+  };
+})();

@@ -1,0 +1,28 @@
+/**
+ * Web app entry points. Only doGet and api are meant for the browser; every other public
+ * function either guards itself (setup functions, masterTick) or is an internal object.
+ */
+
+/** Serves the single-page app. ?org=<code> opens with that organisation's branding. */
+function doGet(e) {
+  var t = HtmlService.createTemplateFromFile('frontend/Index');
+  var orgCode = e && e.parameter && e.parameter.org ? String(e.parameter.org).replace(/[^A-Za-z0-9]/g, '').substring(0, 10) : '';
+  t.orgCode = orgCode;
+  t.appName = Config.get('APP_NAME');
+  return t.evaluate()
+    .setTitle(Config.get('APP_NAME'))
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/** The single API function called by the browser through google.script.run. */
+function api(action, payload, token) {
+  return Router.dispatch(action, payload, token);
+}
+
+/** Template helper: <?!= include('frontend/Styles') ?> */
+function include(name) {
+  var allowed = ['frontend/Styles', 'frontend/JavaScript'];
+  if (allowed.indexOf(name) === -1) return '';
+  return HtmlService.createHtmlOutputFromFile(name).getContent();
+}

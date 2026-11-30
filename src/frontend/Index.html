@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('frontend/Styles') ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div id="orgTitle" class="org-title"><?= appName ?></div>
+      <div id="orgSubtitle" class="org-subtitle"></div>
+    </div>
+  </header>
+
+  <main id="app">
+    <!-- Organisation chooser (shown when no ?org= code is in the link) -->
+    <section id="orgChooser" class="card hidden" aria-labelledby="orgChooserTitle">
+      <h2 id="orgChooserTitle">Choose your organisation <span class="te">/ మీ సంస్థను ఎంచుకోండి</span></h2>
+      <label for="orgSelect">Organisation</label>
+      <select id="orgSelect"></select>
+      <button id="orgContinue" type="button">Continue</button>
+      <p class="muted">Platform administrators: <a href="#" id="platformLink">sign in here</a>.</p>
+    </section>
+
+    <!-- Login -->
+    <section id="loginCard" class="card hidden" aria-labelledby="loginTitle">
+      <h2 id="loginTitle">Sign in <span class="te">/ సైన్ ఇన్</span></h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tabStudent" class="tab active" aria-selected="true">Student <span class="te">విద్యార్థి</span></button>
+        <button type="button" role="tab" id="tabStaff" class="tab" aria-selected="false">Staff <span class="te">సిబ్బంది</span></button>
+      </div>
+
+      <form id="studentForm" autocomplete="off">
+        <label for="regNo">Registration number <span class="te">/ రిజిస్ట్రేషన్ నంబర్</span></label>
+        <input id="regNo" required maxlength="40" autocapitalize="characters">
+        <label for="pin">PIN</label>
+        <input id="pin" type="password" inputmode="numeric" required maxlength="64">
+        <button type="submit">Sign in</button>
+      </form>
+
+      <form id="staffForm" class="hidden" autocomplete="off">
+        <label for="email">Email</label>
+        <input id="email" type="email" required maxlength="200">
+        <label for="password">Password</label>
+        <input id="password" type="password" required maxlength="200">
+        <button type="submit">Sign in</button>
+      </form>
+
+      <form id="platformForm" class="hidden" autocomplete="off">
+        <p class="muted">Platform administrator</p>
+        <label for="pEmail">Email</label>
+        <input id="pEmail" type="email" required maxlength="200">
+        <label for="pPassword">Password</label>
+        <input id="pPassword" type="password" required maxlength="200">
+        <button type="submit">Sign in</button>
+      </form>
+
+      <form id="otpForm" class="hidden" autocomplete="off">
+        <p>A sign-in code was sent to your email.</p>
+        <label for="otp">Code</label>
+        <input id="otp" inputmode="numeric" required maxlength="12">
+        <button type="submit">Verify</button>
+      </form>
+      <p id="loginError" class="error" role="alert"></p>
+    </section>
+
+    <!-- Signed in -->
+    <section id="homeCard" class="card hidden" aria-labelledby="homeTitle">
+      <h2 id="homeTitle">Welcome</h2>
+      <p id="whoami"></p>
+      <p class="muted">Phase 2 build: sign-in, sessions and permissions. Dashboards arrive in the next phases.</p>
+      <div id="healthBox" class="hidden">
+        <h3>System health</h3>
+        <pre id="healthOut"></pre>
+        <button id="healthRefresh" type="button">Refresh</button>
+      </div>
+      <button id="logoutBtn" type="button" class="secondary">Sign out</button>
+    </section>
+  </main>
+
+  <!-- orgCode is reduced to letters and digits in doGet, so printing it unescaped here is safe -->
+  <script>window.APP_BOOT = { orgCode: <?!= JSON.stringify(orgCode) ?> };</script>
+  <?!= include('frontend/JavaScript') ?>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<style>
+  :root {
+    --brand: #1f5fbf;
+    --brand-ink: #ffffff;
+    --ink: #1d2329;
+    --muted: #5b6672;
+    --line: #d5dbe1;
+    --bg: #f5f7f9;
+    --error: #b3261e;
+    font-family: "Noto Sans", "Noto Sans Telugu", "Noto Sans Devanagari", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; }
+  .app-header { background: var(--brand); color: var(--brand-ink); padding: 16px 20px; }
+  .org-title { font-size: 20px; font-weight: 600; }
+  .org-subtitle { font-size: 14px; opacity: .9; }
+  main { max-width: 480px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  h2 { margin: 0 0 16px; font-size: 18px; }
+  h3 { font-size: 16px; }
+  .te { color: var(--muted); font-weight: 400; font-size: .9em; }
+  label { display: block; margin: 12px 0 4px; font-size: 14px; color: var(--muted); }
+  input, select { width: 100%; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 6px; }
+  button { margin-top: 16px; width: 100%; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 6px;
+    background: var(--brand); color: var(--brand-ink); cursor: pointer; }
+  button.secondary { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .6; cursor: wait; }
+  .tabs { display: flex; gap: 8px; }
+  .tab { margin-top: 0; background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .tab.active { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  .muted { color: var(--muted); font-size: 14px; }
+  .error { color: var(--error); min-height: 1.2em; }
+  .hidden { display: none !important; }
+  pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; }
+</style>

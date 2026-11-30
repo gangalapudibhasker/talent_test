@@ -1,0 +1,54 @@
+# Deploying to Google Apps Script
+
+These steps use the personal Gmail account chosen in decision D1. Do them once for a
+**development** project and once for a **production** project. Test everything in development first.
+
+## 1. One-time tools
+
+1. Install Node.js (version 18 or newer) from nodejs.org.
+2. In a terminal, in this folder: `npm install` and then `npm install -g @google/clasp`.
+3. `clasp login` and sign in with the deployment Gmail account.
+4. Turn on the Apps Script API for that account: https://script.google.com/home/usersettings
+
+## 2. Create the two Apps Script projects
+
+1. `clasp create --type webapp --title "Talent Test (development)" --rootDir src`
+2. Copy the `scriptId` it prints into `deployment/.clasp.dev.json`. Delete the `.clasp.json` it created.
+3. Repeat with `--title "Talent Test (production)"` and put that ID in `deployment/.clasp.prod.json`.
+
+The script IDs are not secrets, but keep the repository private.
+
+## 3. Push the code
+
+- Development: `npm run push:dev`
+- Production: `npm run push:prod`
+
+Each push rebuilds the schema files first. `npm test` must pass before any push.
+
+## 4. First-time setup inside Apps Script
+
+1. Open the project: `clasp open` (or script.google.com).
+2. Optional: in **Project Settings → Script properties**, add `SETUP_ADMIN_EMAIL` and `SETUP_ADMIN_NAME`.
+   Without them, the deploying account becomes the first platform administrator.
+3. In the editor, choose the function `setupPlatform` and press **Run**. Accept the permission prompts.
+4. Open **Executions** and copy the temporary password from the log. Sign in and change it at once.
+5. Development only: run `devSeedSampleData` to create two invented sample organisations (SAMPA, SAMPB)
+   with one administrator and one student each; their logins are in the execution log.
+6. For production, set the script property `ENVIRONMENT` to `production` **before** running setup.
+
+## 5. Deploy the web app
+
+1. **Deploy → New deployment → Web app**.
+2. Execute as: **Me**. Who has access: **Anyone**.
+3. Copy the web app URL. Organisation links are `<URL>?org=<CODE>`.
+4. For later releases, use **Manage deployments → Edit → New version** on the same deployment so the URL never changes.
+   From the terminal: `clasp version "v0.2.0"` then `clasp deploy --deploymentId <ID> --description "v0.2.0"`.
+
+## 6. After every code update
+
+Run `upgradeAllFiles` once in the editor. It adds any new sheets or columns to every organisation's files.
+It never deletes or reorders anything.
+
+## Rollback
+
+See ROLLBACK.md.

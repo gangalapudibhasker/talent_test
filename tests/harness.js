@@ -1,0 +1,251 @@
+/**
+ * Test harness: loads the real .gs files into a Node vm context with in-memory fakes of the
+ * Apps Script services they use (SpreadsheetApp, DriveApp, CacheService, PropertiesService,
+ * LockService, Utilities, MailApp, ScriptApp, Session, HtmlService, Logger).
+ *
+ * The fakes implement only what the code calls; a call to anything else fails loudly.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const crypto = require('crypto');
+
+const SRC = path.resolve(__dirname, '../src/backend');
+
+function makeServices(options) {
+  options = options || {};
+  const clock = { offsetMs: 0, now: () => Date.now() + clock.offsetMs };
+  let idCounter = 0;
+  const files = new Map(); // id -> file record { id, name, kind: 'spreadsheet'|'folder', parent, data, trashed }
+  const newId = (p) => p + '_' + (++idCounter).toString(36) + crypto.randomBytes(3).toString('hex');
+
+  // ---------------------------------------------------------------- Sheets
+  class FakeRange {
+    constructor(sheet, row, col, nr, nc) { Object.assign(this, { sheet, row, col, nr, nc }); }
+    getValues() {
+      const out = [];
+      for (let r = 0; r < this.nr; r++) {
+        const src = this.sheet.data[this.row - 1 + r] || [];
+        const line = [];
+        for (let c = 0; c < this.nc; c++) {
+          const v = src[this.col - 1 + c];
+          line.push(v === undefined ? '' : v);
+        }
+        out.push(line);
+      }
+      return out;
+    }
+    setValues(values) {
+      if (values.length !== this.nr || values.some(v => v.length !== this.nc)) throw new Error('setValues dimension mismatch');
+      for (let r = 0; r < this.nr; r++) {
+        const idx = this.row - 1 + r;
+        while (this.sheet.data.length <= idx) this.sheet.data.push([]);
+        for (let c = 0; c < this.nc; c++) this.sheet.data[idx][this.col - 1 + c] = values[r][c];
+      }
+      this.sheet.writes++;
+      return this;
+    }
+    setFontWeight() { return this; }
+  }
+  class FakeSheet {
+    constructor(name) { this.name = name; this.data = []; this.frozen = 0; this.writes = 0; }
+    getName() { return this.name; }
+    getLastRow() {
+      for (let i = this.data.length - 1; i >= 0; i--) if ((this.data[i] || []).some(v => v !== '' && v !== undefined && v !== null)) return i + 1;
+      return 0;
+    }
+    getLastColumn() { return this.data.reduce((m, r) => Math.max(m, (r || []).reduce((k, v, i) => (v !== '' && v !== undefined ? i + 1 : k), 0)), 0); }
+    getRange(row, col, nr, nc) {
+      if (row < 1 || col < 1) throw new Error('Range must start at 1');
+      return new FakeRange(this, row, col, nr || 1, nc || 1);
+    }
+    appendRow(values) { const r = this.getLastRow() + 1; this.getRange(r, 1, 1, values.length).setValues([values]); return this; }
+    setFrozenRows(n) { this.frozen = n; }
+  }
+  class FakeSpreadsheet {
+    constructor(rec) { this.rec = rec; }
+    getId() { return this.rec.id; }
+    getName() { return this.rec.name; }
+    getSheetByName(n) { return this.rec.data.sheets.find(s => s.name === n) || null; }
+    getSheets() { return this.rec.data.sheets.slice(); }
+    insertSheet(n) { if (this.getSheetByName(n)) throw new Error('Sheet exists ' + n); const s = new FakeSheet(n); this.rec.data.sheets.push(s); return s; }
+    deleteSheet(s) { this.rec.data.sheets = this.rec.data.sheets.filter(x => x !== s); }
+  }
+  const SpreadsheetApp = {
+    create(name) {
+      const rec = { id: newId('ss'), name, kind: 'spreadsheet', parent: 'root', data: { sheets: [new FakeSheet('Sheet1')] }, created: new Date(clock.now()) };
+      files.set(rec.id, rec);
+      return new FakeSpreadsheet(rec);
+    },
+    openById(id) {
+      const rec = files.get(id);
+      if (!rec || rec.kind !== 'spreadsheet') throw new Error('No spreadsheet ' + id);
+      SpreadsheetApp.opens++;
+      return new FakeSpreadsheet(rec);
+    },
+    opens: 0
+  };
+
+  // ---------------------------------------------------------------- Drive
+  function iter(list) { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; }
+  function children(parentId, kind) { return [...files.values()].filter(f => f.parent === parentId && f.kind === kind && !f.trashed); }
+  function folderObj(rec) {
+    return {
+      getId: () => rec.id,
+      getName: () => rec.name,
+      createFolder: (name) => { const r = { id: newId('fo'), name, kind: 'folder', parent: rec.id }; files.set(r.id, r); return folderObj(r); },
+      getFoldersByName: (name) => iter(children(rec.id, 'folder').filter(f => f.name === name).map(folderObj)),
+      getFolders: () => iter(children(rec.id, 'folder').map(folderObj)),
+      getFiles: () => iter(children(rec.id, 'spreadsheet').map(fileObj)),
+      setTrashed: (t) => { rec.trashed = t; }
+    };
+  }
+  function fileObj(rec) {
+    return {
+      getId: () => rec.id,
+      getName: () => rec.name,
+      moveTo: (folder) => { rec.parent = folder.getId(); },
+      setTrashed: (t) => { rec.trashed = t; },
+      makeCopy: (name, folder) => {
+        const copy = { id: newId('ss'), name, kind: rec.kind, parent: folder ? folder.getId() : rec.parent,
+          data: { sheets: rec.data.sheets.map(s => { const n = new FakeSheet(s.name); n.data = JSON.parse(JSON.stringify(s.data)); return n; }) } };
+        files.set(copy.id, copy);
+        return fileObj(copy);
+      }
+    };
+  }
+  files.set('root', { id: 'root', name: 'My Drive', kind: 'folder', parent: null });
+  const DriveApp = {
+    createFolder: (name) => folderObj(files.get('root')).createFolder(name),
+    getFolderById: (id) => { const r = files.get(id); if (!r || r.kind !== 'folder') throw new Error('No folder ' + id); return folderObj(r); },
+    getFileById: (id) => { const r = files.get(id); if (!r) throw new Error('No file ' + id); return fileObj(r); }
+  };
+
+  // ---------------------------------------------------------------- Cache / Properties / Lock
+  const cacheStore = new Map();
+  const cache = {
+    get: (k) => { const e = cacheStore.get(k); if (!e) return null; if (e.exp <= clock.now()) { cacheStore.delete(k); return null; } return e.v; },
+    put: (k, v, ttl) => {
+      if (typeof v !== 'string') throw new Error('Cache values must be strings');
+      if (v.length > 100 * 1024) throw new Error('Cache value too large');
+      if ((ttl || 600) > 21600) throw new Error('Cache TTL above 6 hours');
+      cacheStore.set(k, { v, exp: clock.now() + (ttl || 600) * 1000 });
+    },
+    remove: (k) => cacheStore.delete(k)
+  };
+  const CacheService = { getScriptCache: () => cache };
+  const propStore = new Map(Object.entries(options.properties || {}));
+  const props = {
+    getProperty: (k) => (propStore.has(k) ? propStore.get(k) : null),
+    setProperty: (k, v) => { propStore.set(k, String(v)); return props; },
+    deleteProperty: (k) => { propStore.delete(k); return props; },
+    getProperties: () => Object.fromEntries(propStore)
+  };
+  const PropertiesService = { getScriptProperties: () => props };
+  const lockState = { held: 0, maxHeld: 0 };
+  const LockService = {
+    getScriptLock: () => ({
+      waitLock: () => { lockState.held++; lockState.maxHeld = Math.max(lockState.maxHeld, lockState.held); },
+      tryLock: () => true,
+      releaseLock: () => { lockState.held = Math.max(0, lockState.held - 1); }
+    })
+  };
+
+  // ---------------------------------------------------------------- Utilities and the rest
+  const Utilities = {
+    DigestAlgorithm: { SHA_256: 'sha256' },
+    Charset: { UTF_8: 'utf8' },
+    getUuid: () => crypto.randomUUID(),
+    computeDigest: (alg, text) => Array.from(crypto.createHash(alg).update(String(text), 'utf8').digest()).map(b => (b > 127 ? b - 256 : b)),
+    formatDate: (date, tz, fmt) => {
+      const d = new Date(new Date(date).getTime() + 330 * 60000); // Asia/Kolkata, UTC+05:30
+      const pad = (n) => String(n).padStart(2, '0');
+      if (fmt === 'yyyy-MM-dd') return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+      if (fmt === 'H') return String(d.getUTCHours());
+      throw new Error('formatDate pattern not faked: ' + fmt);
+    },
+    sleep: () => {}
+  };
+  const sentMail = [];
+  const mail = { quota: options.mailQuota === undefined ? 100 : options.mailQuota };
+  const MailApp = {
+    getRemainingDailyQuota: () => mail.quota,
+    sendEmail: (m) => { if (mail.quota < 1) throw new Error('Quota exceeded'); mail.quota--; sentMail.push(m); }
+  };
+  const triggers = [];
+  const ScriptApp = {
+    getProjectTriggers: () => triggers.slice(),
+    deleteTrigger: (t) => { const i = triggers.indexOf(t); if (i >= 0) triggers.splice(i, 1); },
+    newTrigger: (handler) => {
+      const spec = { handler };
+      const builder = {
+        timeBased: () => builder, everyHours: (n) => { spec.everyHours = n; return builder; },
+        create: () => {
+          const uid = 'trg_' + triggers.length;
+          const t = { getHandlerFunction: () => handler, getUniqueId: () => uid, spec };
+          triggers.push(t);
+          return t;
+        }
+      };
+      return builder;
+    }
+  };
+  const users = { active: options.activeUser === undefined ? 'owner@example.invalid' : options.activeUser, effective: 'owner@example.invalid' };
+  const Session = {
+    getActiveUser: () => ({ getEmail: () => users.active }),
+    getEffectiveUser: () => ({ getEmail: () => users.effective }),
+    getScriptTimeZone: () => 'Asia/Kolkata'
+  };
+  const logs = [];
+  const Logger = { log: (m) => logs.push(String(m)) };
+  const HtmlService = { XFrameOptionsMode: { DEFAULT: 'DEFAULT' } };
+
+  return {
+    globals: { SpreadsheetApp, DriveApp, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },
+    inspect: { files, clock, sentMail, mail, triggers, logs, lockState, users, cacheStore }
+  };
+}
+
+/** Loads every .gs file in src/backend into a fresh context. Returns { ctx, inspect }. */
+function loadApp(options) {
+  const services = makeServices(options);
+  const realDateNow = Date.now;
+  const FakeDate = class extends Date {
+    constructor(...args) { if (args.length === 0) super(realDateNow() + services.inspect.clock.offsetMs); else super(...args); }
+    static now() { return realDateNow() + services.inspect.clock.offsetMs; }
+  };
+  const ctx = vm.createContext(Object.assign({ console, JSON, Math, Date: FakeDate, Error, Object, Array, String, Number, RegExp, Boolean, parseInt, isNaN }, services.globals));
+  const fileNames = fs.readdirSync(SRC).filter(f => f.endsWith('.gs')).sort();
+  fileNames.forEach(f => vm.runInContext(fs.readFileSync(path.join(SRC, f), 'utf8'), ctx, { filename: f }));
+  return { ctx, inspect: services.inspect, run: (code) => vm.runInContext(code, ctx) };
+}
+
+/**
+ * Builds a ready platform: setup done, two organisations (A and B), an organisation admin,
+ * a district admin and a student in each. Returns handles and credentials.
+ */
+function bootPlatform(options) {
+  const app = loadApp(options);
+  const { ctx } = app;
+  const setup = ctx.setupPlatform();
+  const adminEmail = 'owner@example.invalid';
+  const out = { app, ctx, inspect: app.inspect, platformAdmin: { email: adminEmail, password: setup.temporaryPassword }, orgs: {} };
+  ['ALPHA', 'BETA'].forEach((code, i) => {
+    const org = ctx.Organizations.createShell({ short_name: code, full_name: code + ' Test Organisation' }, 'test');
+    const admin = ctx.Organizations.createStaffUser(org.org_id, { name: code + ' Admin', email: code.toLowerCase() + '@example.invalid' }, { role_code: 'ORG_ADMIN' }, 'test');
+    const dAdmin = ctx.Organizations.createStaffUser(org.org_id, { name: code + ' District Admin', email: code.toLowerCase() + '.d1@example.invalid' },
+      { role_code: 'DISTRICT_ADMIN', district_id: 'DST-ONE' }, 'test');
+    const db = ctx.Db.forOrg(org.org_id);
+    const student = db.table('STUDENTS').insert({ registration_number: code + '001', name: code + ' Student', class: '8', school_id: 'SCH-1', district_id: 'DST-ONE' }, 'test');
+    const pin = '12345' + i;
+    const h = ctx.Auth.hashFor(pin);
+    db.table('STUDENT_CREDENTIALS').insert({ student_id: student.student_id, registration_number: student.registration_number, pin_hash: h.hash, salt: h.salt, failed_logins: 0 }, 'test');
+    out.orgs[code] = { org, admin: { email: admin.user.email, password: admin.temporaryPassword }, districtAdmin: { email: dAdmin.user.email, password: dAdmin.temporaryPassword },
+      student: { regNo: student.registration_number, pin, id: student.student_id } };
+  });
+  ctx.Db.reset();
+  return out;
+}
+
+module.exports = { loadApp, bootPlatform };
