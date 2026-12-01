@@ -38,6 +38,18 @@ var Router = (function () {
     ['district_id', 'mandal_id', 'school_id', 'exam_id'].forEach(function (f) { str(a, f, false, 20); });
   }
 
+  function studentFields(p) {
+    ['name', 'name_te', 'name_hi', 'guardian_name', 'guide_teacher_name', 'guide_teacher_subject'].forEach(function (f) { str(p, f, false, 100); });
+    ['gender', 'class', 'guardian_relationship', 'date_of_birth', 'student_mobile', 'guardian_mobile', 'guide_teacher_mobile', 'guide_teacher_id']
+      .forEach(function (f) { str(p, f, false, 20); });
+    ['guardian_email', 'guide_teacher_email'].forEach(function (f) { str(p, f, false, 150); });
+  }
+
+  function idList(list) {
+    if (!Array.isArray(list) || !list.length || list.length > 500) throw new AppError('VALIDATION_FAILED', 'Choose between 1 and 500 students');
+    list.forEach(function (id) { if (typeof id !== 'string' || id.length > 20) throw new AppError('VALIDATION_FAILED', 'Invalid student ID'); });
+  }
+
   var ACTIONS = {
     'system.ping': {
       public: true,
@@ -247,6 +259,53 @@ var Router = (function () {
       permission: 'AUTH.SELF',
       validate: function (p) { str(p, 'mandalId', true, 20); },
       handler: function (ctx) { return Geography.schools(ctx.payload.mandalId); }
+    },
+    // ---------------------------------------------------------------- students and guide teachers (Phase 4)
+    'students.register': {
+      permission: 'STUDENT.REGISTER', write: true,
+      validate: function (p) { studentFields(p); str(p, 'school_id', true, 20); },
+      handler: function (ctx) { return Students.register(ctx.session, ctx.payload); }
+    },
+    'students.import': {
+      permission: 'STUDENT.REGISTER', write: true,
+      validate: function (p) {
+        if (typeof p.csv !== 'string' || !p.csv.trim()) throw new AppError('VALIDATION_FAILED', 'csv text is required');
+        if (p.csv.length > 2 * 1024 * 1024) throw new AppError('VALIDATION_FAILED', 'The file is larger than 2 MB; split it');
+      },
+      handler: function (ctx) { return Students.importCsv(ctx.session, ctx.payload.csv); }
+    },
+    'students.search': {
+      permission: 'STUDENT.VIEW',
+      validate: function (p) {
+        ['text', 'schoolId', 'mandalId', 'districtId', 'status'].forEach(function (f) { str(p, f, false, 60); });
+        str(p, 'class', false, 2);
+      },
+      handler: function (ctx) { return Students.search(ctx.session, ctx.payload); }
+    },
+    'students.get': {
+      permission: 'STUDENT.VIEW',
+      validate: function (p) { str(p, 'studentId', true, 20); },
+      handler: function (ctx) { return Students.getOne(ctx.session, ctx.payload.studentId); }
+    },
+    'students.correct': {
+      permission: 'STUDENT.REGISTER', write: true,
+      validate: function (p) { str(p, 'studentId', true, 20); if (!p.changes || typeof p.changes !== 'object') throw new AppError('VALIDATION_FAILED', 'changes are required'); studentFields(p.changes); },
+      handler: function (ctx) { return Students.correct(ctx.session, ctx.payload.studentId, ctx.payload.changes, ctx.payload.rowVersion); }
+    },
+    'students.verify': {
+      permission: 'STUDENT.VERIFY', write: true,
+      validate: function (p) { idList(p.studentIds); str(p, 'decision', true, 30); str(p, 'remarks', false, 300); },
+      handler: function (ctx) { return Students.verify(ctx.session, ctx.payload.studentIds, ctx.payload.decision, ctx.payload.remarks); }
+    },
+    'students.issuePins': {
+      permission: 'STUDENT.REGISTER', write: true,
+      validate: function (p) { idList(p.studentIds); },
+      handler: function (ctx) { return Students.issuePins(ctx.session, ctx.payload.studentIds); }
+    },
+    'teachers.guideList': {
+      permission: 'STUDENT.REGISTER',
+      validate: function (p) { str(p, 'schoolId', true, 20); },
+      handler: function (ctx) { return Students.guideTeachers(ctx.session, ctx.payload.schoolId); }
     },
     'titles.preview': {
       permission: 'EXAM.MANAGE',

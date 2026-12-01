@@ -541,6 +541,10 @@ Primary key: `student_id` (prefix `STU`) · organisation-scoped
 | guide_teacher_id | string |  |
 | eligibility_status | string |  |
 | duplicate_check_hash | string |  |
+| verified_by | string |  |
+| verified_at | datetime |  |
+| verification_remarks | string |  |
+| source | string |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |

@@ -162,7 +162,10 @@ function makeServices(options) {
   const lockState = { held: 0, maxHeld: 0 };
   const LockService = {
     getScriptLock: () => ({
-      waitLock: () => { lockState.held++; lockState.maxHeld = Math.max(lockState.maxHeld, lockState.held); },
+      waitLock: () => {
+        if (lockState.held > 0) throw new Error('Nested script lock: the real LockService may deadlock here');
+        lockState.held++; lockState.maxHeld = Math.max(lockState.maxHeld, lockState.held);
+      },
       tryLock: () => true,
       releaseLock: () => { lockState.held = Math.max(0, lockState.held - 1); }
     })

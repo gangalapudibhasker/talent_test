@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -1834,6 +1834,26 @@
         },
         {
           "name": "duplicate_check_hash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "verified_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "verified_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "verification_remarks",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "source",
           "type": "string",
           "required": false
         },

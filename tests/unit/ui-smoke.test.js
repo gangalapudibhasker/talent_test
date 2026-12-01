@@ -31,6 +31,8 @@ function openPage(backend, vars) {
   const w = dom.window;
   openWindows.push(w);
   w.confirm = () => true;
+  w.printed = [];
+  w.print = () => { w.printed.push(w.document.getElementById('printArea').textContent); };
   w.google = { script: { get run() {
     let ok = () => {}, fail = () => {};
     const runner = {
@@ -110,7 +112,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -143,5 +145,40 @@ describe('Screens, end to end in a simulated browser', () => {
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
     expect(tabs).toEqual(['My account']);
+  });
+
+  test('an organisation administrator registers a student through the form and a PIN slip prints', async () => {
+    const backend = bootPlatform();
+    const { ctx } = backend;
+    const pt = ctx.api('auth.loginPlatform', backend.platformAdmin).data.token;
+    ctx.api('platform.geo.import', { csv: 'district_code,district_name,mandal_code,mandal_name,udise_code,school_name\nD01,North District,M01,Hill Mandal,28111111111,Hill School' }, pt);
+    const w = openPage(backend, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', backend.orgs.ALPHA.admin.email);
+    type(w, 'password', backend.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    Array.from(w.document.querySelectorAll('#homeTabs button')).find(b => b.textContent === 'Students').click();
+    await settle();
+    const pick = (id, text) => { const sel = w.document.getElementById(id); sel.value = Array.from(sel.options).find(o => o.textContent === text).value; sel.dispatchEvent(new w.Event('change')); };
+    pick('asDistrict', 'North District'); await settle();
+    pick('asMandal', 'Hill Mandal'); await settle();
+    pick('asSchool', 'Hill School'); await settle();
+    pick('asGuide', '+ Add new guide teacher');
+    w.document.getElementById('asClass').value = '8';
+    type(w, 'asName', 'Ravi Kumar');
+    type(w, 'asGuardianName', 'Suresh');
+    type(w, 'asGuardianMobile', '9848011111');
+    type(w, 'asGuideName', 'Lakshmi Devi');
+    type(w, 'asGuideMobile', '9440022222');
+    type(w, 'asGuideSubject', 'Science');
+    submit(w, 'addStudentForm');
+    await settle(12);
+    expect(w.printed).toHaveLength(1);
+    expect(w.printed[0]).toContain('ALPHA000001');
+    expect(w.printed[0]).toMatch(/PIN: \d{6}/);
+    expect(w.document.getElementById('studentsList').textContent).toContain('Ravi Kumar');
+    expect(w.document.getElementById('studentsList').textContent).toContain('Lakshmi Devi');
   });
 });

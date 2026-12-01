@@ -235,6 +235,76 @@
         <div id="userLinkBox" class="notice hidden"></div>
       </section>
 
+      <!-- Organisation: students -->
+      <section id="panelStudents" class="card panel hidden">
+        <h3>Students</h3>
+        <form id="studentSearch" class="grid4" autocomplete="off">
+          <div><label for="stText">Name or registration number</label><input id="stText" maxlength="60"></div>
+          <div><label for="stClass">Class</label><select id="stClass"><option value="">All</option></select></div>
+          <div><label for="stStatus">Status</label>
+            <select id="stStatus">
+              <option value="">All</option><option value="PENDING_VERIFICATION">Waiting for verification</option>
+              <option value="VERIFIED">Verified</option><option value="DUPLICATE_REVIEW">Possible duplicate</option><option value="REJECTED">Rejected</option>
+            </select></div>
+          <div><button type="submit">Search</button></div>
+        </form>
+        <p id="stCount" class="muted"></p>
+        <div id="studentsList"></div>
+        <div id="stPager" class="pager"></div>
+        <div id="stActions" class="actions hidden">
+          <span id="stSelected" class="muted"></span>
+          <button type="button" id="stVerify" class="small">Mark verified</button>
+          <input id="stRejectReason" placeholder="Reason for rejecting" maxlength="300">
+          <button type="button" id="stReject" class="small secondary">Reject</button>
+          <button type="button" id="stPins" class="small secondary">New PIN slips</button>
+        </div>
+
+        <form id="addStudentForm" class="hidden" autocomplete="off">
+          <h4>Register a student <span class="te">/ విద్యార్థి నమోదు</span></h4>
+          <div class="grid2">
+            <div><label for="asDistrict">District</label><select id="asDistrict" required></select></div>
+            <div><label for="asMandal">Mandal</label><select id="asMandal" required></select></div>
+            <div><label for="asSchool">School</label><select id="asSchool" required></select></div>
+            <div><label for="asClass">Class</label><select id="asClass" required></select></div>
+            <div><label for="asName">Student name</label><input id="asName" required maxlength="100"></div>
+            <div><label for="asNameTe">Name in Telugu (optional)</label><input id="asNameTe" maxlength="100"></div>
+            <div><label for="asGender">Gender</label><select id="asGender"><option value="">&mdash;</option><option value="M">Male</option><option value="F">Female</option><option value="O">Other</option></select></div>
+            <div><label for="asDob">Date of birth</label><input id="asDob" type="date"></div>
+            <div><label for="asStudentMobile">Student mobile (optional)</label><input id="asStudentMobile" inputmode="tel" maxlength="20"></div>
+          </div>
+          <h4>Parent or guardian</h4>
+          <div class="grid2">
+            <div><label for="asGuardianName">Name</label><input id="asGuardianName" required maxlength="100"></div>
+            <div><label for="asRelationship">Relationship</label><select id="asRelationship"><option value="FATHER">Father</option><option value="MOTHER">Mother</option><option value="GUARDIAN">Guardian</option><option value="OTHER">Other</option></select></div>
+            <div><label for="asGuardianMobile">Mobile</label><input id="asGuardianMobile" required inputmode="tel" maxlength="20"></div>
+            <div><label for="asGuardianEmail">Email (optional)</label><input id="asGuardianEmail" type="email" maxlength="150"></div>
+          </div>
+          <h4>Guide teacher</h4>
+          <label for="asGuide">Guide teacher</label>
+          <select id="asGuide" required></select>
+          <div id="asNewGuide" class="grid2 hidden">
+            <div><label for="asGuideName">Name</label><input id="asGuideName" maxlength="100"></div>
+            <div><label for="asGuideMobile">Mobile</label><input id="asGuideMobile" inputmode="tel" maxlength="20"></div>
+            <div><label for="asGuideSubject">Subject</label><input id="asGuideSubject" maxlength="80"></div>
+            <div><label for="asGuideEmail">Email (optional)</label><input id="asGuideEmail" type="email" maxlength="150"></div>
+          </div>
+          <button type="submit">Register and print PIN slip</button>
+          <p id="asWarnings" class="warn hidden"></p>
+        </form>
+      </section>
+
+      <!-- Organisation: bulk import -->
+      <section id="panelImport" class="card panel hidden">
+        <h3>Import students from a spreadsheet</h3>
+        <p class="muted">Save the Excel sheet as <strong>CSV UTF-8</strong>, then choose it here. One row per student. Every row is checked; good rows are registered and problem rows are listed by line number.</p>
+        <button type="button" id="importTemplate" class="small secondary">Download the CSV template</button>
+        <label for="importFile">CSV file</label>
+        <input id="importFile" type="file" accept=".csv,text/csv">
+        <button type="button" id="importRun">Import students</button>
+        <pre id="importReport" class="hidden"></pre>
+        <button type="button" id="importPrint" class="small hidden">Print PIN slips for the imported students</button>
+      </section>
+
       <!-- Everyone: account -->
       <section id="panelAccount" class="card panel hidden">
         <h3>My account</h3>
@@ -248,6 +318,9 @@
       </section>
     </section>
   </main>
+
+  <!-- Filled only while printing PIN slips -->
+  <div id="printArea" aria-hidden="true"></div>
 
   <!-- orgCode and activateToken are reduced to safe characters in doGet, so printing them unescaped here is safe -->
   <script>window.APP_BOOT = { orgCode: <?!= JSON.stringify(orgCode) ?>, activateToken: <?!= JSON.stringify(activateToken) ?>, register: <?!= register ? 'true' : 'false' ?> };</script>

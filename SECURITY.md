@@ -45,7 +45,17 @@
 - Uploaded logos are checked for PNG/JPEG signatures and size. Logos are the only files served without sign-in.
 - Organisation setup is a recorded checklist; an organisation stays PROVISIONING (no sign-in possible) until every step succeeds.
 
+## Phase 4 additions
+- Students are registered only inside the caller's scope (school, mandal, district or whole organisation).
+- PINs are generated on the server, shown once on the PIN slip and stored only as salted hashes. Issuing new
+  slips replaces the old PINs at once.
+- Guardian and student mobile numbers, and dates of birth, are shown in full only to roles holding
+  STUDENT.CONTACT.VIEW_FULL; guide teachers see masked numbers for their own students only.
+- Likely duplicates (same name, date of birth and school) are held for review rather than silently refused.
+- Registration numbers come from a per-organisation sequence issued under the script lock. The database lock
+  is re-entrant within one execution, and the test harness fails on any nested real lock.
+
 ## Tested
-See `tests/unit/`: 76 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 91 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

@@ -53,5 +53,19 @@
   .chip.bad { background: #fde8e7; border-color: #f3bcb8; }
   ul.plain { list-style: none; padding: 0; }
   form + form, form h4 { margin-top: 16px; }
+  .grid4 { display: grid; grid-template-columns: 2fr 1fr 1.5fr 1fr; gap: 0 12px; align-items: end; }
+  @media (max-width: 640px) { .grid4 { grid-template-columns: 1fr; } }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 16px; }
+  .actions input { width: auto; flex: 1; min-width: 180px; }
+  .pager { display: flex; gap: 8px; }
+  .pager button { width: auto; padding: 6px 12px; font-size: 13px; margin-top: 4px; }
+  #printArea { display: none; }
+  @media print {
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: block; }
+    .slip { border: 1px dashed #555; padding: 12px 14px; margin: 0 0 10px; page-break-inside: avoid; font-size: 13px; }
+    .slip h5 { margin: 0 0 6px; font-size: 14px; }
+    .slip .pin { font-size: 20px; font-weight: 700; letter-spacing: 3px; }
+  }
   pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; }
 </style>

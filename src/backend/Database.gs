@@ -17,6 +17,24 @@ var Db = (function () {
   var spreadsheetCache = {};
   var orgCache = {};
 
+  // Re-entrant wrapper around the script lock: nested calls in one execution share one real lock,
+  // so a module can hold the lock across several table writes (for example, issuing a sequence number).
+  var lockDepth = 0;
+  var heldLock = null;
+  function withLock(fn) {
+    if (lockDepth === 0) {
+      heldLock = LockService.getScriptLock();
+      heldLock.waitLock(20000);
+    }
+    lockDepth++;
+    try {
+      return fn();
+    } finally {
+      lockDepth--;
+      if (lockDepth === 0) { heldLock.releaseLock(); heldLock = null; }
+    }
+  }
+
   function openSpreadsheet(id) {
     if (!id) throw new AppError('DB_NOT_CONFIGURED', 'Spreadsheet is not configured');
     if (!spreadsheetCache[id]) spreadsheetCache[id] = SpreadsheetApp.openById(id);
@@ -177,20 +195,17 @@ var Db = (function () {
   /** Inserts one row and returns it. Refuses a duplicate primary key. */
   Table.prototype.insert = function (data, actor) {
     var row = this._prepareInsert(data, actor);
-    var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      this._rows = null;
-      this._load();
-      var pk = this.def.pk;
-      if (this._rows.some(function (r) { return r[pk] === row[pk]; })) {
+    var self = this;
+    withLock(function () {
+      self._rows = null;
+      self._load();
+      var pk = self.def.pk;
+      if (self._rows.some(function (r) { return r[pk] === row[pk]; })) {
         throw new AppError('DB_DUPLICATE_KEY', 'Duplicate ' + pk + ' ' + row[pk]);
       }
-      this._sheet().appendRow(this._toValues(row));
-      this._rows = null;
-    } finally {
-      lock.releaseLock();
-    }
+      self._sheet().appendRow(self._toValues(row));
+      self._rows = null;
+    });
     return row;
   };
 
@@ -199,18 +214,21 @@ var Db = (function () {
     var self = this;
     var rows = (list || []).map(function (d) { return self._prepareInsert(d, actor); });
     if (!rows.length) return [];
-    var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      this._rows = null;
-      this._load();
-      var sheet = this._sheet();
+    withLock(function () {
+      self._rows = null;
+      self._load();
+      var pk = self.def.pk;
+      var existing = {};
+      self._rows.forEach(function (r) { existing[r[pk]] = true; });
+      rows.forEach(function (r) {
+        if (existing[r[pk]]) throw new AppError('DB_DUPLICATE_KEY', 'Duplicate ' + pk + ' ' + r[pk]);
+        existing[r[pk]] = true;
+      });
+      var sheet = self._sheet();
       var values = rows.map(function (r) { return self._toValues(r); });
       sheet.getRange(sheet.getLastRow() + 1, 1, values.length, values[0].length).setValues(values);
-      this._rows = null;
-    } finally {
-      lock.releaseLock();
-    }
+      self._rows = null;
+    });
     return rows;
   };
 
@@ -222,15 +240,14 @@ var Db = (function () {
     var d = this.def;
     if (d.log) throw new AppError('DB_APPEND_ONLY', this.sheetName + ' is append-only');
     if (patch && patch[d.pk] && patch[d.pk] !== id) throw new AppError('VALIDATION_FAILED', 'Primary key cannot change');
-    var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      this._rows = null;
-      var rows = this._load();
+    var self = this;
+    return withLock(function () {
+      self._rows = null;
+      var rows = self._load();
       var current = null;
       for (var i = 0; i < rows.length; i++) if (rows[i][d.pk] === id) { current = rows[i]; break; }
-      if (!current) throw new AppError('NOT_FOUND', this.sheetName + ' ' + id + ' not found');
-      if (d.orgScoped && this.orgId && current.org_id !== this.orgId) {
+      if (!current) throw new AppError('NOT_FOUND', self.sheetName + ' ' + id + ' not found');
+      if (d.orgScoped && self.orgId && current.org_id !== self.orgId) {
         throw new AppError('ORG_DENIED', 'This record belongs to another organisation');
       }
       if (d.orgScoped && patch && patch.org_id && patch.org_id !== current.org_id) {
@@ -244,13 +261,11 @@ var Db = (function () {
       next.updated_at = Utils.nowIso();
       next.updated_by = actor || 'system';
       next.row_version = (Number(current.row_version) || 0) + 1;
-      var values = this._toValues(next);
-      this._sheet().getRange(current.__row, 1, 1, values.length).setValues([values]);
-      this._rows = null;
+      var values = self._toValues(next);
+      self._sheet().getRange(current.__row, 1, 1, values.length).setValues([values]);
+      self._rows = null;
       return next;
-    } finally {
-      lock.releaseLock();
-    }
+    });
   };
 
   // ------------------------------------------------------------ factories
@@ -308,6 +323,7 @@ var Db = (function () {
     forOrg: forOrg,
     /** Clears per-execution caches (used by tests and after provisioning). */
     reset: function () { spreadsheetCache = {}; orgCache = {}; },
+    withLock: withLock,
     _Table: Table
   };
 })();

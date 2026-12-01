@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -110,7 +110,8 @@ const SHEETS = [
   { file: 'CORE', name: 'STUDENTS', pk: 'student_id', prefix: 'STU',
     about: 'Students registered by this organisation',
     columns: ['student_id!', 'org_id!', 'registration_number!', 'name!', 'name_te', 'name_hi', 'gender', 'class!', 'date_of_birth',
-      'school_id!', 'mandal_id', 'district_id', 'guide_teacher_id', 'eligibility_status', 'duplicate_check_hash'] },
+      'school_id!', 'mandal_id', 'district_id', 'guide_teacher_id', 'eligibility_status', 'duplicate_check_hash',
+      'verified_by', 'verified_at:datetime', 'verification_remarks', 'source'] },
   { file: 'CORE', name: 'STUDENT_CREDENTIALS', pk: 'student_id',
     about: 'Student PIN hashes and lockout state (never sent to any browser)',
     columns: ['student_id!', 'org_id!', 'registration_number!', 'pin_hash', 'salt', 'pin_issued_at:datetime', 'must_change:boolean',

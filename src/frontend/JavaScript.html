@@ -199,6 +199,8 @@
     { id: 'panelHealth', label: 'Health', perm: 'PLATFORM.HEALTH.VIEW', load: loadHealth },
     { id: 'panelProfile', label: 'Profile', perm: 'ORG.SETTINGS.MANAGE', load: loadProfile },
     { id: 'panelUsers', label: 'Users', perm: 'USER.MANAGE', load: loadUsers },
+    { id: 'panelStudents', label: 'Students', perm: 'STUDENT.VIEW', load: loadStudents },
+    { id: 'panelImport', label: 'Import', perm: 'STUDENT.REGISTER', load: function () {} },
     { id: 'panelAccount', label: 'My account', perm: 'AUTH.SELF', load: function () {} }
   ];
   function can(p) { return state.me && state.me.permissions.indexOf(p) !== -1; }
@@ -470,6 +472,159 @@
       .then(function (r) { f.reset(); loadUsers(); linkBox($('userLinkBox'), r.activation); })
       .catch(function (e) { message(e.message, true); }).then(function () { busy(f, false); });
   });
+
+
+  // ------------------------------------------------------------------ students
+  var STATUS_LABELS = { PENDING_VERIFICATION: 'Waiting for verification', VERIFIED: 'Verified', DUPLICATE_REVIEW: 'Possible duplicate', REJECTED: 'Rejected' };
+  var stState = { offset: 0, limit: 50, selected: {} };
+  (function fillClasses() {
+    ['stClass', 'asClass'].forEach(function (id) {
+      for (var c = 1; c <= 12; c++) $(id).appendChild(el('option', { value: String(c), text: 'Class ' + c }));
+    });
+  })();
+
+  function printSlips(slips) {
+    var area = clear($('printArea'));
+    slips.forEach(function (sl) {
+      area.appendChild(el('div', { class: 'slip' }, [
+        el('h5', { text: sl.organisation }),
+        el('div', { text: sl.name + ' · Class ' + sl.class + (sl.school ? ' · ' + sl.school : '') }),
+        el('div', { text: 'Registration number: ' + sl.registrationNumber }),
+        el('div', {}, ['PIN: ', el('span', { class: 'pin', text: sl.pin })]),
+        el('div', { text: 'Sign in at: ' + sl.loginLink }),
+        el('div', { text: 'Keep this PIN private. ఈ PIN ను ఎవరికీ చెప్పవద్దు.' })
+      ]));
+    });
+    window.print();
+  }
+
+  function loadStudents() {
+    if (can('STUDENT.REGISTER')) { show('addStudentForm'); loadAddStudentGeo(); } else hide('addStudentForm');
+    searchStudents(0);
+  }
+
+  function searchStudents(offset) {
+    stState.offset = offset;
+    stState.selected = {};
+    updateSelection();
+    var box = clear($('studentsList'));
+    call('students.search', { text: $('stText').value.trim(), class: $('stClass').value, status: $('stStatus').value, offset: offset, limit: stState.limit })
+      .then(function (res) {
+        $('stCount').textContent = res.total + ' student' + (res.total === 1 ? '' : 's') + (res.total > res.limit ? ' · showing ' + (res.offset + 1) + '–' + Math.min(res.offset + res.limit, res.total) : '');
+        var selectable = can('STUDENT.VERIFY') || can('STUDENT.REGISTER');
+        box.appendChild(table((selectable ? [''] : []).concat(['Reg. no.', 'Name', 'Class', 'School', 'Guardian', 'Guide teacher', 'Status']), res.students.map(function (st) {
+          var row = [st.registrationNumber, st.name + (st.nameTe ? ' / ' + st.nameTe : ''), st.class, st.schoolName,
+            st.guardianName + (st.guardianMobile ? ' · ' + st.guardianMobile : ''), st.guideTeacher ? st.guideTeacher.name : '',
+            el('span', { class: 'chip ' + (st.status === 'VERIFIED' ? 'ok' : st.status === 'REJECTED' ? 'bad' : ''), text: STATUS_LABELS[st.status] || st.status })];
+          if (selectable) row.unshift(el('input', { type: 'checkbox', 'aria-label': 'Select ' + st.name, onchange: function (ev) {
+            if (ev.target.checked) stState.selected[st.studentId] = true; else delete stState.selected[st.studentId];
+            updateSelection();
+          } }));
+          return row;
+        })));
+        var pager = clear($('stPager'));
+        if (res.offset > 0) pager.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Previous', onclick: function () { searchStudents(Math.max(0, res.offset - res.limit)); } }));
+        if (res.offset + res.limit < res.total) pager.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Next', onclick: function () { searchStudents(res.offset + res.limit); } }));
+      }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  function updateSelection() {
+    var n = Object.keys(stState.selected).length;
+    if (!n) { hide('stActions'); return; }
+    show('stActions');
+    $('stSelected').textContent = n + ' selected';
+    can('STUDENT.VERIFY') ? (show('stVerify'), show('stReject'), show('stRejectReason')) : (hide('stVerify'), hide('stReject'), hide('stRejectReason'));
+    can('STUDENT.REGISTER') ? show('stPins') : hide('stPins');
+  }
+  $('studentSearch').addEventListener('submit', function (ev) { ev.preventDefault(); searchStudents(0); });
+  function verifySelected(decision) {
+    call('students.verify', { studentIds: Object.keys(stState.selected), decision: decision, remarks: $('stRejectReason').value.trim(), clientRequestId: rid() })
+      .then(function (r) { message(r.updated + ' updated.'); $('stRejectReason').value = ''; searchStudents(stState.offset); })
+      .catch(function (e) { message(e.message, true); });
+  }
+  $('stVerify').addEventListener('click', function () { verifySelected('VERIFIED'); });
+  $('stReject').addEventListener('click', function () { verifySelected('REJECTED'); });
+  $('stPins').addEventListener('click', function () {
+    var ids = Object.keys(stState.selected);
+    if (!confirmAction('Issue new PINs for ' + ids.length + ' student(s)? Their old PINs will stop working.')) return;
+    call('students.issuePins', { studentIds: ids, clientRequestId: rid() }).then(function (r) { printSlips(r.slips); }).catch(function (e) { message(e.message, true); });
+  });
+
+  // add one student
+  function loadAddStudentGeo() {
+    if ($('asDistrict').options.length) return;
+    call('geo.districts').then(function (d) { fillSelect($('asDistrict'), d, 'Choose district'); fillSelect($('asMandal'), [], 'Choose mandal'); fillSelect($('asSchool'), [], 'Choose school'); });
+    fillGuides([]);
+  }
+  $('asDistrict').addEventListener('change', function () {
+    fillSelect($('asSchool'), [], 'Choose school'); fillGuides([]);
+    if (!$('asDistrict').value) return fillSelect($('asMandal'), [], 'Choose mandal');
+    call('geo.mandals', { districtId: $('asDistrict').value }).then(function (m) { fillSelect($('asMandal'), m, 'Choose mandal'); });
+  });
+  $('asMandal').addEventListener('change', function () {
+    fillGuides([]);
+    if (!$('asMandal').value) return fillSelect($('asSchool'), [], 'Choose school');
+    call('geo.schools', { mandalId: $('asMandal').value }).then(function (s) { fillSelect($('asSchool'), s, 'Choose school'); });
+  });
+  $('asSchool').addEventListener('change', function () {
+    if (!$('asSchool').value) return fillGuides([]);
+    call('teachers.guideList', { schoolId: $('asSchool').value }).then(fillGuides).catch(function (e) { message(e.message, true); });
+  });
+  function fillGuides(list) {
+    var sel = clear($('asGuide'));
+    sel.appendChild(el('option', { value: '', text: 'Choose guide teacher' }));
+    list.forEach(function (t) { sel.appendChild(el('option', { value: t.id, text: t.name + (t.subject ? ' (' + t.subject + ')' : '') })); });
+    sel.appendChild(el('option', { value: '__new', text: '+ Add new guide teacher' }));
+    hide('asNewGuide');
+  }
+  $('asGuide').addEventListener('change', function () { $('asGuide').value === '__new' ? show('asNewGuide') : hide('asNewGuide'); });
+  $('addStudentForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = $('addStudentForm');
+    var guide = $('asGuide').value;
+    var payload = {
+      school_id: $('asSchool').value, class: $('asClass').value, name: $('asName').value.trim(), name_te: $('asNameTe').value.trim(),
+      gender: $('asGender').value, date_of_birth: $('asDob').value, student_mobile: $('asStudentMobile').value.trim(),
+      guardian_name: $('asGuardianName').value.trim(), guardian_relationship: $('asRelationship').value,
+      guardian_mobile: $('asGuardianMobile').value.trim(), guardian_email: $('asGuardianEmail').value.trim(), clientRequestId: rid()
+    };
+    if (guide === '__new') {
+      payload.guide_teacher_name = $('asGuideName').value.trim(); payload.guide_teacher_mobile = $('asGuideMobile').value.trim();
+      payload.guide_teacher_subject = $('asGuideSubject').value.trim(); payload.guide_teacher_email = $('asGuideEmail').value.trim();
+    } else payload.guide_teacher_id = guide;
+    busy(f, true);
+    hide('asWarnings');
+    call('students.register', payload).then(function (r) {
+      message('Registered ' + r.registrationNumber + '.');
+      if (r.warnings.length) { $('asWarnings').textContent = r.warnings.join(' '); show('asWarnings'); }
+      ['asName', 'asNameTe', 'asDob', 'asStudentMobile', 'asGuardianName', 'asGuardianMobile', 'asGuardianEmail'].forEach(function (id) { $(id).value = ''; });
+      $('asSchool').dispatchEvent(new Event('change'));
+      searchStudents(0);
+      printSlips([r.slip]);
+    }).catch(function (e) { message(e.message, true); }).then(function () { busy(f, false); });
+  });
+
+  // ------------------------------------------------------------------ bulk import
+  var IMPORT_COLUMNS = ['name', 'name_te', 'gender', 'class', 'date_of_birth', 'udise_code', 'student_mobile', 'guardian_name', 'guardian_relationship',
+    'guardian_mobile', 'guardian_email', 'guide_teacher_name', 'guide_teacher_mobile', 'guide_teacher_subject', 'guide_teacher_email'];
+  var lastImportSlips = [];
+  $('importTemplate').addEventListener('click', function () {
+    var csv = '﻿' + IMPORT_COLUMNS.join(',') + '\n';
+    var a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'students-template.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  $('importRun').addEventListener('click', function (ev) {
+    ev.target.disabled = true;
+    hide('importPrint');
+    readText($('importFile')).then(function (csv) { return call('students.import', { csv: csv, clientRequestId: rid() }); })
+      .then(function (r) {
+        lastImportSlips = r.slips;
+        $('importReport').textContent = 'Registered: ' + r.registered + (r.heldForReview ? ' (' + r.heldForReview + ' held as possible duplicates)' : '') + '.' +
+          (r.errors.length ? '\nRows not registered:\n' + r.errors.map(function (e) { return '  line ' + e.line + ': ' + e.message; }).join('\n') : '');
+        show('importReport');
+        if (r.slips.length) show('importPrint');
+      }).catch(function (e) { message(e.message, true); }).then(function () { ev.target.disabled = false; });
+  });
+  $('importPrint').addEventListener('click', function () { printSlips(lastImportSlips); });
 
   // ------------------------------------------------------------------ start
   $('orgContinue').addEventListener('click', function () {
