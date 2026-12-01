@@ -46,7 +46,12 @@ Each push rebuilds the schema files first. `npm test` must pass before any push.
 4. For later releases, use **Manage deployments → Edit → New version** on the same deployment so the URL never changes.
    From the terminal: `clasp version "v0.2.0"` then `clasp deploy --deploymentId <ID> --description "v0.2.0"`.
 
-## 6. After every code update
+## 6. Advanced Drive service
+
+`appsscript.json` enables the Drive API (v3) advanced service, used to convert Word papers to PDF. It works on
+personal Gmail accounts. On the first run after this update, Apps Script asks for permission again; accept it.
+
+## 7. After every code update
 
 Run `upgradeAllFiles` once in the editor. It adds any new sheets or columns to every organisation's files.
 It never deletes or reorders anything.

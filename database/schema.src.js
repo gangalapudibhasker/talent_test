@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -153,19 +153,24 @@ const SHEETS = [
     columns: ['question_id!', 'org_id!', 'subject', 'class', 'chapter', 'topic', 'difficulty', 'question_type', 'stem_html',
       'image_file_id', 'source_paper_id', 'marks:number', 'negative_marks:number', 'language', 'version:number',
       'expected_time_sec:number', 'observed_median_sec:number', 'observed_p25_sec:number', 'observed_p75_sec:number',
-      'observed_sample:number', 'difficulty_index:number', 'discrimination_index:number'] },
+      'observed_sample:number', 'difficulty_index:number', 'discrimination_index:number', 'options_count:number', 'answer_format',
+      'source_page:number', 'source_box:json'] },
   { file: 'CORE', name: 'QUESTION_OPTIONS', pk: 'option_id', prefix: 'OPT',
     about: 'Answer options of each question',
     columns: ['option_id!', 'org_id!', 'question_id!', 'option_label!', 'option_html', 'image_file_id'] },
   { file: 'CORE', name: 'ANSWER_KEYS', pk: 'question_id',
     about: 'Correct answers and explanations (never sent to a browser before results)',
     columns: ['question_id!', 'org_id!', 'correct_option_labels', 'numeric_answer:number', 'tolerance:number', 'explanation_html',
-      'explanation_image_file_id', 'confirmed_by', 'confirmed_at:datetime'] },
+      'explanation_image_file_id', 'key_set_by', 'key_set_at:datetime', 'confirmed_by', 'confirmed_at:datetime'] },
   { file: 'CORE', name: 'QUESTION_PAPERS', pk: 'paper_id', prefix: 'PAP',
     about: 'Uploaded question papers and their metadata',
     columns: ['paper_id!', 'org_id!', 'exam_id', 'stage_id', 'class', 'subject', 'district_scope', 'title', 'max_marks:number',
       'total_questions:number', 'duration_min:number', 'language', 'paper_version:number', 'instructions_html', 'file_id',
-      'delivery_mode'] },
+      'delivery_mode', 'original_file_id', 'pdf_file_id', 'file_name', 'mime_type', 'size_bytes:number', 'checksum',
+      'version_group_id', 'supersedes_paper_id', 'cut_state'] },
+  { file: 'CORE', name: 'PAPER_QUESTIONS', pk: 'paper_question_id', prefix: 'PQN',
+    about: 'Ordered list of questions in a question paper (including questions cut from an uploaded PDF)',
+    columns: ['paper_question_id!', 'org_id!', 'paper_id!', 'question_id!', 'question_no:number', 'section', 'marks:number'] },
   { file: 'CORE', name: 'CERTIFICATE_TEMPLATES', pk: 'template_id', prefix: 'CTP',
     about: 'Google Slides certificate designs',
     columns: ['template_id!', 'org_id!', 'name!', 'certificate_type', 'level', 'slides_template_file_id', 'field_map:json',

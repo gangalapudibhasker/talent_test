@@ -1,0 +1,107 @@
+<script>
+/**
+ * Pure logic for cutting a question paper PDF into questions (no DOM, no PDF.js): testable in Node.
+ *
+ * detect(pages) takes, for each page, its size and the positioned text lines that PDF.js reads from it
+ * (coordinates in canvas pixels, origin top-left) and proposes one box per question:
+ *   - a question starts on a line whose first word is a question number: "1.", "1)", "(1)", "Q1", "Q.1",
+ *     including Telugu (౧) and Devanagari (१) digits, in the left part of the page;
+ *   - a box runs from just above that line to just above the next question start, or to the page bottom;
+ *   - a question that continues on the next page gets a second box with the same number (the administrator
+ *     can merge or delete it).
+ * The administrator always checks the proposed boxes; detection only saves time.
+ */
+var CutterLogic = (function () {
+  var MARKER = /^\s*(?:Q(?:uestion)?\s*\.?\s*)?\(?\s*([0-9౦-౯०-९]{1,3})\s*[.)\]:](?![0-9\u0C66-\u0C6F\u0966-\u096F])\s*/i;
+
+  function toNumber(digits) {
+    var out = '';
+    for (var i = 0; i < digits.length; i++) {
+      var c = digits.charCodeAt(i);
+      if (c >= 0x0C66 && c <= 0x0C6F) out += String(c - 0x0C66);
+      else if (c >= 0x0966 && c <= 0x096F) out += String(c - 0x0966);
+      else out += digits.charAt(i);
+    }
+    return parseInt(out, 10);
+  }
+
+  /** Groups PDF.js text items into lines (items whose top edges are within a few pixels). */
+  function linesOf(items) {
+    var sorted = items.slice().sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    var lines = [];
+    sorted.forEach(function (it) {
+      if (!it.str || !String(it.str).trim()) return;
+      var last = lines[lines.length - 1];
+      if (last && Math.abs(last.y - it.y) <= Math.max(3, (it.h || 10) * 0.4)) {
+        last.items.push(it);
+      } else {
+        lines.push({ y: it.y, h: it.h || 10, items: [it] });
+      }
+    });
+    lines.forEach(function (l) {
+      l.items.sort(function (a, b) { return a.x - b.x; });
+      l.x = l.items[0].x;
+      l.text = l.items.map(function (i) { return i.str; }).join(' ').replace(/\s+/g, ' ');
+    });
+    return lines;
+  }
+
+  function detect(pages, options) {
+    options = options || {};
+    var marginX = options.marginX === undefined ? 0.04 : options.marginX;
+    var leftZone = options.leftZone === undefined ? 0.35 : options.leftZone;
+    var pad = options.pad === undefined ? 6 : options.pad;
+    var starts = [];
+    pages.forEach(function (p) {
+      linesOf(p.items || []).forEach(function (l) {
+        var m = MARKER.exec(l.text);
+        if (!m || l.x > p.width * leftZone) return;
+        starts.push({ page: p.pageNo, y: Math.max(0, l.y - pad), number: toNumber(m[1]) });
+      });
+    });
+    starts.sort(function (a, b) { return a.page - b.page || a.y - b.y; });
+    // Keep a start only if its number is larger than the last kept one: options such as "(1)" or numbered
+    // lines inside a question then do not split it.
+    var kept = [];
+    starts.forEach(function (s) {
+      var last = kept[kept.length - 1];
+      if (!last || s.number > last.number) kept.push(s);
+    });
+    var boxes = [];
+    var pageById = {};
+    pages.forEach(function (p) { pageById[p.pageNo] = p; });
+    kept.forEach(function (s, i) {
+      var next = kept[i + 1];
+      var page = pageById[s.page];
+      var x = Math.round(page.width * marginX), w = Math.round(page.width * (1 - 2 * marginX));
+      var bottom = page.height * (1 - 0.03);
+      if (next && next.page === s.page) {
+        boxes.push({ page: s.page, x: x, y: Math.round(s.y), w: w, h: Math.round(next.y - s.y), number: s.number });
+      } else {
+        boxes.push({ page: s.page, x: x, y: Math.round(s.y), w: w, h: Math.round(bottom - s.y), number: s.number });
+        // continuation onto following pages, up to the next start
+        var endPage = next ? next.page : s.page;
+        for (var pg = s.page + 1; pg <= endPage; pg++) {
+          var pp = pageById[pg];
+          if (!pp) continue;
+          var top = pp.height * 0.03;
+          var end = next && next.page === pg ? next.y : null;
+          if (end !== null && end - top < 30) continue;
+          boxes.push({ page: pg, x: x, y: Math.round(top), w: w, h: Math.round((end !== null ? end : pp.height * 0.97) - top), number: s.number, continuation: true });
+        }
+      }
+    });
+    return boxes;
+  }
+
+  /** Numbers boxes in reading order when they have no number, keeping detected numbers. */
+  function renumber(boxes) {
+    var sorted = boxes.slice().sort(function (a, b) { return a.page - b.page || a.y - b.y; });
+    var n = 0;
+    sorted.forEach(function (b) { if (b.number) n = Math.max(n, b.number); else b.number = ++n; });
+    return sorted;
+  }
+
+  return { detect: detect, linesOf: linesOf, toNumber: toNumber, renumber: renumber, MARKER: MARKER };
+})();
+</script>

@@ -13,8 +13,10 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' +
-    fs.readFileSync(path.join(FRONT, 'JavaScript.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '') + '};</script>');
+  const body = ['CutterLogic', 'JavaScript', 'Papers'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
+  html = html.replace("<?!= include('frontend/Papers') ?>", '');
+  html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
   html = html.replace('<?!= JSON.stringify(activateToken) ?>', JSON.stringify(vars.activateToken || ''));
@@ -31,6 +33,7 @@ function openPage(backend, vars) {
   const w = dom.window;
   openWindows.push(w);
   w.confirm = () => true;
+  w.HTMLElement.prototype.scrollIntoView = () => {}; // present in real browsers, missing in jsdom
   w.printed = [];
   w.print = () => { w.printed.push(w.document.getElementById('printArea').textContent); };
   w.google = { script: { get run() {
@@ -112,7 +115,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -180,5 +183,52 @@ describe('Screens, end to end in a simulated browser', () => {
     expect(w.printed[0]).toMatch(/PIN: \d{6}/);
     expect(w.document.getElementById('studentsList').textContent).toContain('Ravi Kumar');
     expect(w.document.getElementById('studentsList').textContent).toContain('Lakshmi Devi');
+  });
+
+  test('question bank: create a question, set its key, and only a second administrator can confirm it', async () => {
+    const backend = bootPlatform();
+    const { ctx } = backend;
+    const t = ctx.api('auth.loginStaff', { orgCode: 'ALPHA', email: backend.orgs.ALPHA.admin.email, password: backend.orgs.ALPHA.admin.password }).data.token;
+    const c = ctx.api('users.create', { name: 'Second', email: 'second@example.invalid', assignment: { role_code: 'ORG_ADMIN' } }, t);
+    ctx.api('auth.activate', { orgCode: 'ALPHA', token: /activate=([0-9a-f]+)/.exec(c.data.activation.link)[1], password: 'second-passphrase' });
+
+    async function signIn(email, password) {
+      const w = openPage(backend, { orgCode: 'ALPHA' });
+      await settle();
+      w.document.getElementById('tabStaff').click();
+      type(w, 'email', email); type(w, 'password', password);
+      submit(w, 'staffForm');
+      await settle();
+      Array.from(w.document.querySelectorAll('#homeTabs button')).find(b => b.textContent === 'Question bank').click();
+      await settle();
+      return w;
+    }
+
+    let w = await signIn(backend.orgs.ALPHA.admin.email, backend.orgs.ALPHA.admin.password);
+    w.document.getElementById('bkNew').click();
+    type(w, 'qSubject', 'Science'); w.document.getElementById('qClass').value = '8';
+    type(w, 'qMarks', '1'); type(w, 'qTime', '60');
+    type(w, 'qStem', 'Which travels fastest?');
+    const opts = w.document.querySelectorAll('#qOptions textarea');
+    ['Light', 'Sound', 'Car', 'Bird'].forEach((v, i) => { opts[i].value = v; });
+    submit(w, 'qForm');
+    await settle(12);
+    expect(w.document.getElementById('bankList').textContent).toContain('Which travels fastest?');
+    expect(w.document.getElementById('keyState').textContent).toBe('Key missing');
+    w.document.querySelector('#keyOptions input[value="A"]').checked = true;
+    type(w, 'keyExplanation', 'Light is the fastest.');
+    submit(w, 'keyForm');
+    await settle(12);
+    expect(w.document.getElementById('keyState').textContent).toBe('Waiting for second person');
+    w.document.getElementById('keyConfirm').click();
+    await settle();
+    expect(w.document.getElementById('globalMessage').textContent).toMatch(/different person/);
+
+    w = await signIn('second@example.invalid', 'second-passphrase');
+    w.document.querySelector('#bankList button').click();
+    await settle(12);
+    w.document.getElementById('keyConfirm').click();
+    await settle(12);
+    expect(w.document.getElementById('keyState').textContent).toBe('Key confirmed');
   });
 });

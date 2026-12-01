@@ -122,6 +122,10 @@ function makeServices(options) {
         if (rec.kind !== 'blob') throw new Error('getBlob on a non-blob file is not faked');
         return makeBlob(rec.bytes, rec.mime, rec.name);
       },
+      getAs: (mime) => {
+        if (rec.kind !== 'gdoc' || mime !== 'application/pdf') throw new Error('getAs only faked for Google Doc to PDF');
+        return makeBlob(Array.from(Buffer.from('%PDF-1.4 converted from ' + rec.name)), 'application/pdf', rec.name + '.pdf');
+      },
       makeCopy: (name, folder) => {
         const copy = { id: newId(rec.kind === 'blob' ? 'fi' : 'ss'), name, kind: rec.kind, parent: folder ? folder.getId() : rec.parent };
         if (rec.kind === 'blob') { copy.bytes = rec.bytes.slice(); copy.mime = rec.mime; }
@@ -132,6 +136,16 @@ function makeServices(options) {
     };
   }
   files.set('root', { id: 'root', name: 'My Drive', kind: 'folder', parent: null });
+  const Drive = {
+    Files: {
+      create: (meta, blob) => {
+        if (meta.mimeType !== 'application/vnd.google-apps.document') throw new Error('Only conversion to Google Docs is faked');
+        const r = { id: newId('gd'), name: meta.name, kind: 'gdoc', parent: (meta.parents || ['root'])[0], source: blob.getBytes() };
+        files.set(r.id, r);
+        return { id: r.id };
+      }
+    }
+  };
   const DriveApp = {
     createFolder: (name) => folderObj(files.get('root')).createFolder(name),
     getFolderById: (id) => { const r = files.get(id); if (!r || r.kind !== 'folder') throw new Error('No folder ' + id); return folderObj(r); },
@@ -225,7 +239,7 @@ function makeServices(options) {
   const HtmlService = { XFrameOptionsMode: { DEFAULT: 'DEFAULT' } };
 
   return {
-    globals: { SpreadsheetApp, DriveApp, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },
+    globals: { SpreadsheetApp, DriveApp, Drive, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },
     inspect: { files, clock, sentMail, mail, triggers, logs, lockState, users, cacheStore }
   };
 }

@@ -13,8 +13,9 @@ The full design is in the Phase 1 architecture document. This repository is buil
 | 1 | Architecture, schema, module interfaces | Approved |
 | 2 | Database and backend core: schema, setup, guarded database layer, login, sessions, permissions, audit, jobs, nightly backup | Approved (v0.2.0) |
 | 3 | Administration: organisation registration (presets + Other), approval, automatic setup, activation links, profile and logo, users and roles, districts/mandals/schools import, exam title rules | Approved (v0.3.0) |
-| 4 | Registration: students with guide teacher and phone numbers, registration numbers, duplicate review, CSV import, verification, corrections, PIN slips | **This version (v0.4.0)** |
-| 5 | Question bank and question paper upload (PDF cut into one question per screen) | Next |
+| 4 | Registration: students with guide teacher and phone numbers, registration numbers, duplicate review, CSV import, verification, corrections, PIN slips | Approved (v0.4.0) |
+| 5 | Question bank (typed, numeric and image questions, expected time, safe HTML, maths preview), two-person answer keys, paper upload (PDF/DOCX/DOC/JPG/PNG, Word converted to PDF, versions, protected viewer), PDF cutter with automatic question detection, paper readiness check | **This version (v0.5.0)** |
+| 6 | Examination engine: exams and stages, live ON/OFF control, one question per screen with palette, server timer, answer saving, mocks | Next |
 
 ## Layout
 

@@ -38,6 +38,43 @@ var Router = (function () {
     ['district_id', 'mandal_id', 'school_id', 'exam_id'].forEach(function (f) { str(a, f, false, 20); });
   }
 
+  function bigText(v, max) {
+    if (v === undefined || v === null) return;
+    if (typeof v !== 'string') throw new AppError('VALIDATION_FAILED', 'Text expected');
+    if (v.length > max) throw new AppError('VALIDATION_FAILED', 'Text is too long');
+  }
+
+  function image(i) {
+    if (i === undefined || i === null || i === '') return;
+    if (typeof i !== 'object' || typeof i.base64 !== 'string' || typeof i.mimeType !== 'string') throw new AppError('VALIDATION_FAILED', 'image must have base64 and mimeType');
+    if (i.base64.length > 2.8 * 1024 * 1024) throw new AppError('VALIDATION_FAILED', 'Image must be smaller than 2 MB');
+  }
+
+  function questionInput(q) {
+    if (!q || typeof q !== 'object') throw new AppError('VALIDATION_FAILED', 'question is required');
+    bigText(q.stem_html, 20000);
+    ['subject', 'chapter', 'topic', 'question_type', 'difficulty', 'language'].forEach(function (f) { str(q, f, false, 120); });
+    if (q.options !== undefined) {
+      if (!Array.isArray(q.options) || q.options.length > 6) throw new AppError('VALIDATION_FAILED', 'At most 6 options');
+      q.options.forEach(function (o) { if (!o || typeof o !== 'object') throw new AppError('VALIDATION_FAILED', 'Invalid option'); bigText(o.option_html, 4000); });
+    }
+    image(q.image);
+    if (q.key) bigText(q.key.explanation_html, 20000);
+  }
+
+  function paperMeta(m) {
+    if (!m || typeof m !== 'object') throw new AppError('VALIDATION_FAILED', 'Paper details are required');
+    ['title', 'district_scope'].forEach(function (f) { str(m, f, false, 200); });
+    ['class', 'subject', 'language', 'delivery_mode', 'exam_id', 'stage_id'].forEach(function (f) { str(m, f, false, 80); });
+    bigText(m.instructions_html, 20000);
+  }
+
+  function paperFile(f) {
+    if (!f || typeof f !== 'object' || typeof f.base64 !== 'string' || typeof f.mimeType !== 'string') throw new AppError('VALIDATION_FAILED', 'Choose a file to upload');
+    if (f.base64.length > Math.ceil(10 * 1024 * 1024 * 4 / 3) + 8) throw new AppError('VALIDATION_FAILED', 'The file must be smaller than 10 MB');
+    str(f, 'fileName', false, 150);
+  }
+
   function studentFields(p) {
     ['name', 'name_te', 'name_hi', 'guardian_name', 'guide_teacher_name', 'guide_teacher_subject'].forEach(function (f) { str(p, f, false, 100); });
     ['gender', 'class', 'guardian_relationship', 'date_of_birth', 'student_mobile', 'guardian_mobile', 'guide_teacher_mobile', 'guide_teacher_id']
@@ -306,6 +343,100 @@ var Router = (function () {
       permission: 'STUDENT.REGISTER',
       validate: function (p) { str(p, 'schoolId', true, 20); },
       handler: function (ctx) { return Students.guideTeachers(ctx.session, ctx.payload.schoolId); }
+    },
+    // ---------------------------------------------------------------- question bank and papers (Phase 5)
+    'questions.search': {
+      permission: 'QUESTION.MANAGE',
+      validate: function (p) { ['text', 'subject', 'type', 'keyState', 'paperId'].forEach(function (f) { str(p, f, false, 80); }); str(p, 'class', false, 10); },
+      handler: function (ctx) { return Questions.search(ctx.session, ctx.payload); }
+    },
+    'questions.get': {
+      permission: 'QUESTION.MANAGE',
+      validate: function (p) { str(p, 'questionId', true, 20); },
+      handler: function (ctx) { return Questions.get(ctx.session, ctx.payload.questionId); }
+    },
+    'questions.create': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) { questionInput(p.question); },
+      handler: function (ctx) { return Questions.create(ctx.session, ctx.payload.question); }
+    },
+    'questions.update': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) { str(p, 'questionId', true, 20); questionInput(p.question); },
+      handler: function (ctx) { return Questions.update(ctx.session, ctx.payload.questionId, ctx.payload.question, ctx.payload.rowVersion); }
+    },
+    'questions.archive': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) { str(p, 'questionId', true, 20); },
+      handler: function (ctx) { return Questions.archive(ctx.session, ctx.payload.questionId); }
+    },
+    'questions.image': {
+      permission: 'QUESTION.MANAGE',
+      validate: function (p) { str(p, 'fileId', true, 20); },
+      handler: function (ctx) { return Questions.image(ctx.session, ctx.payload.fileId); }
+    },
+    'keys.get': {
+      permission: 'QUESTION.MANAGE',
+      validate: function (p) { str(p, 'questionId', true, 20); },
+      handler: function (ctx) { return Questions.getKey(ctx.session, ctx.payload.questionId); }
+    },
+    'keys.set': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) { str(p, 'questionId', true, 20); if (!p.key || typeof p.key !== 'object') throw new AppError('VALIDATION_FAILED', 'key is required'); bigText(p.key.explanation_html, 20000); image(p.key.explanation_image); },
+      handler: function (ctx) { return Questions.setKey(ctx.session, ctx.payload.questionId, ctx.payload.key); }
+    },
+    'keys.confirm': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) { str(p, 'questionId', true, 20); },
+      handler: function (ctx) { return Questions.confirmKey(ctx.session, ctx.payload.questionId); }
+    },
+    'papers.list': {
+      permission: 'PAPER.MANAGE',
+      handler: function (ctx) { return Papers.list(ctx.session, !!ctx.payload.includeSuperseded); }
+    },
+    'papers.versions': {
+      permission: 'PAPER.MANAGE',
+      validate: function (p) { str(p, 'versionGroupId', true, 20); },
+      handler: function (ctx) { return Papers.versions(ctx.session, ctx.payload.versionGroupId); }
+    },
+    'papers.upload': {
+      permission: 'PAPER.MANAGE', write: true,
+      validate: function (p) { paperMeta(p.meta); paperFile(p.file); },
+      handler: function (ctx) { return Papers.upload(ctx.session, ctx.payload.meta, ctx.payload.file); }
+    },
+    'papers.replace': {
+      permission: 'PAPER.MANAGE', write: true,
+      validate: function (p) { str(p, 'paperId', true, 20); if (p.meta) paperMeta(p.meta); paperFile(p.file); },
+      handler: function (ctx) { return Papers.replace(ctx.session, ctx.payload.paperId, ctx.payload.meta, ctx.payload.file); }
+    },
+    'papers.view': {
+      permission: 'PAPER.VIEW_BEFORE_EXAM',
+      validate: function (p) { str(p, 'paperId', true, 20); },
+      handler: function (ctx) { return Papers.view(ctx.session, ctx.payload.paperId, !!ctx.payload.original); }
+    },
+    'papers.saveCut': {
+      permission: 'PAPER.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'paperId', true, 20);
+        if (!Array.isArray(p.questions)) throw new AppError('VALIDATION_FAILED', 'questions are required');
+        p.questions.forEach(function (q) { image(q.image); bigText(q.explanation_html, 20000); str(q, 'correct_option', false, 1); str(q, 'section', false, 40); str(q, 'topic', false, 120); });
+      },
+      handler: function (ctx) { return Papers.saveCut(ctx.session, ctx.payload.paperId, ctx.payload.questions, !!ctx.payload.startOver); }
+    },
+    'papers.setQuestions': {
+      permission: 'PAPER.MANAGE', write: true,
+      validate: function (p) { str(p, 'paperId', true, 20); if (!Array.isArray(p.items)) throw new AppError('VALIDATION_FAILED', 'items are required'); p.items.forEach(function (it) { str(it, 'question_id', true, 20); str(it, 'section', false, 40); }); },
+      handler: function (ctx) { return Papers.setQuestions(ctx.session, ctx.payload.paperId, ctx.payload.items); }
+    },
+    'papers.questions': {
+      permission: 'PAPER.MANAGE',
+      validate: function (p) { str(p, 'paperId', true, 20); },
+      handler: function (ctx) { return Papers.questions(ctx.session, ctx.payload.paperId); }
+    },
+    'papers.readiness': {
+      permission: 'PAPER.MANAGE',
+      validate: function (p) { str(p, 'paperId', true, 20); },
+      handler: function (ctx) { return Papers.readiness(ctx.session, ctx.payload.paperId); }
     },
     'titles.preview': {
       permission: 'EXAM.MANAGE',

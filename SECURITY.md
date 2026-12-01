@@ -55,7 +55,20 @@
 - Registration numbers come from a per-organisation sequence issued under the script lock. The database lock
   is re-entrant within one execution, and the test harness fails on any nested real lock.
 
+## Phase 5 additions
+- Question text, options, explanations and paper instructions pass an allow-list HTML sanitiser on the server:
+  scripts, styles, frames, event handlers, links and inline images are removed; only simple formatting and tables remain.
+- Uploaded papers and images are checked by their first bytes (PDF, DOCX, DOC, PNG, JPEG), not only by name or type.
+  Papers are limited to 10 MB and images to 2 MB.
+- Question papers and question images are stored in the organisation's own Drive folders as CONFIDENTIAL and are
+  never shared by link. Paper files are served only to holders of PAPER.VIEW_BEFORE_EXAM (organisation administrators).
+- Answer keys are stored apart from questions and never returned with them. A key must be confirmed by a different
+  person from the one who set it; changing the key or the options clears the confirmation.
+- Replacing a paper keeps every earlier version.
+- The PDF cutter runs in the administrator's browser; PDF.js and KaTeX are loaded from public CDNs (cdnjs, jsDelivr)
+  only on administrator screens. The PDF itself never leaves the platform except to the administrator's own browser.
+
 ## Tested
-See `tests/unit/`: 91 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 113 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

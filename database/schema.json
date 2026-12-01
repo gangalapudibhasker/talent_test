@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -2848,6 +2848,26 @@
           "required": false
         },
         {
+          "name": "options_count",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "answer_format",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "source_page",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "source_box",
+          "type": "json",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -2993,6 +3013,16 @@
           "required": false
         },
         {
+          "name": "key_set_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "key_set_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
           "name": "confirmed_by",
           "type": "string",
           "required": false
@@ -3120,6 +3150,126 @@
         {
           "name": "delivery_mode",
           "type": "string",
+          "required": false
+        },
+        {
+          "name": "original_file_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "pdf_file_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "file_name",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "mime_type",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "size_bytes",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "checksum",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "version_group_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "supersedes_paper_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "cut_state",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "created_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "created_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "updated_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "row_version",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false
+        }
+      ]
+    },
+    "PAPER_QUESTIONS": {
+      "file": "CORE",
+      "pk": "paper_question_id",
+      "prefix": "PQN",
+      "log": false,
+      "orgScoped": true,
+      "about": "Ordered list of questions in a question paper (including questions cut from an uploaded PDF)",
+      "columns": [
+        {
+          "name": "paper_question_id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "org_id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "paper_id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "question_id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "question_no",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "section",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "marks",
+          "type": "number",
           "required": false
         },
         {

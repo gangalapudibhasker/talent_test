@@ -626,6 +626,15 @@
   });
   $('importPrint').addEventListener('click', function () { printSlips(lastImportSlips); });
 
+  // ------------------------------------------------------------------ shared helpers for other scripts
+  window.App = {
+    call: call, el: el, $: $, show: show, hide: hide, clear: clear, message: message, rid: rid, busy: busy, can: can,
+    table: table, confirmAction: confirmAction, fillClasses: function (sel) { for (var c = 1; c <= 12; c++) sel.appendChild(el('option', { value: String(c), text: 'Class ' + c })); },
+    me: function () { return state.me; },
+    /** Adds a tab before "My account". */
+    registerPanel: function (def) { PANELS.splice(PANELS.length - 1, 0, def); }
+  };
+
   // ------------------------------------------------------------------ start
   $('orgContinue').addEventListener('click', function () {
     state.orgCode = $('orgSelect').value;
@@ -651,6 +660,7 @@
       only('orgChooser');
     }).catch(function () { only('orgChooser'); });
   }
-  start();
+  // Start after the other page scripts have registered their panels.
+  setTimeout(start, 0);
 })();
 </script>

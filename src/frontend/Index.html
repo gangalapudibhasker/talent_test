@@ -305,6 +305,102 @@
         <button type="button" id="importPrint" class="small hidden">Print PIN slips for the imported students</button>
       </section>
 
+      <!-- Organisation: question bank -->
+      <section id="panelBank" class="card panel hidden">
+        <h3>Question bank</h3>
+        <form id="bankSearch" class="grid4" autocomplete="off">
+          <div><label for="bkText">Text or topic</label><input id="bkText" maxlength="80"></div>
+          <div><label for="bkClass">Class</label><select id="bkClass"><option value="">All</option></select></div>
+          <div><label for="bkKey">Answer key</label>
+            <select id="bkKey"><option value="">All</option><option value="MISSING">Missing</option>
+              <option value="WAITING_CONFIRMATION">Waiting for second person</option><option value="CONFIRMED">Confirmed</option></select></div>
+          <div><button type="submit">Search</button></div>
+        </form>
+        <p id="bkCount" class="muted"></p>
+        <div id="bankList"></div>
+        <div id="bkPager" class="pager"></div>
+        <button type="button" id="bkNew" class="small">New question</button>
+
+        <form id="qForm" class="hidden" autocomplete="off">
+          <h4 id="qFormTitle">New question</h4>
+          <input type="hidden" id="qId"><input type="hidden" id="qVersion">
+          <div class="grid2">
+            <div><label for="qType">Type</label>
+              <select id="qType"><option value="MCQ_SINGLE">One correct option</option><option value="MCQ_MULTI">Several correct options</option>
+                <option value="NUMERIC">Number answer</option><option value="IMAGE_MCQ" disabled>Image question (from a PDF)</option></select></div>
+            <div><label for="qSubject">Subject</label><input id="qSubject" maxlength="80"></div>
+            <div><label for="qClass">Class</label><select id="qClass"></select></div>
+            <div><label for="qTopic">Topic</label><input id="qTopic" maxlength="120"></div>
+            <div><label for="qChapter">Chapter</label><input id="qChapter" maxlength="120"></div>
+            <div><label for="qDifficulty">Difficulty</label><select id="qDifficulty"><option value="">&mdash;</option><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select></div>
+            <div><label for="qMarks">Marks</label><input id="qMarks" type="number" min="0" max="100" step="0.25" required></div>
+            <div><label for="qNegative">Negative marks</label><input id="qNegative" type="number" min="0" max="100" step="0.25" value="0"></div>
+            <div><label for="qTime">Expected time (seconds)</label><input id="qTime" type="number" min="5" max="3600" required></div>
+            <div><label for="qLanguage">Language</label><select id="qLanguage"><option value="en">English</option><option value="te">Telugu</option><option value="hi">Hindi</option></select></div>
+          </div>
+          <img id="qImage" class="q-image hidden" alt="Question image">
+          <div id="qTextBlock">
+            <label for="qStem">Question (write maths between \( and \), for example \(x^2\))</label>
+            <textarea id="qStem" rows="4" maxlength="20000"></textarea>
+            <div id="qOptions"></div>
+            <button type="button" id="qAddOption" class="small secondary">Add option</button>
+            <h4>Preview</h4>
+            <div id="qPreview" class="preview"></div>
+          </div>
+          <div id="qOptionsCountWrap" class="hidden"><label for="qOptionsCount">Number of options</label>
+            <select id="qOptionsCount"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+          <button type="submit">Save question</button>
+          <button type="button" id="qArchive" class="secondary hidden">Remove from bank</button>
+        </form>
+
+        <form id="keyForm" class="hidden" autocomplete="off">
+          <h4>Answer key <span id="keyState" class="chip"></span></h4>
+          <div id="keyOptionsWrap"><p class="muted">Correct option(s)</p><div id="keyOptions"></div></div>
+          <div id="keyNumericWrap" class="grid2 hidden">
+            <div><label for="keyNumber">Correct number</label><input id="keyNumber" type="number" step="any"></div>
+            <div><label for="keyTolerance">Allowed difference</label><input id="keyTolerance" type="number" step="any" min="0" value="0"></div>
+          </div>
+          <label for="keyExplanation">Explanation (shown to students in their response sheet)</label>
+          <textarea id="keyExplanation" rows="3" maxlength="20000"></textarea>
+          <p id="keySetInfo" class="muted"></p>
+          <button type="submit">Save key</button>
+          <button type="button" id="keyConfirm" class="secondary">Confirm key (second person)</button>
+        </form>
+      </section>
+
+      <!-- Organisation: question papers -->
+      <section id="panelPapers" class="card panel hidden">
+        <h3>Question papers</h3>
+        <div id="papersList"></div>
+        <form id="paperForm" autocomplete="off">
+          <h4>Upload a question paper</h4>
+          <div class="grid2">
+            <div><label for="ppTitle">Title</label><input id="ppTitle" required maxlength="150"></div>
+            <div><label for="ppMode">How students see it</label>
+              <select id="ppMode"><option value="PDF_VIEW">PDF cut into one question per screen</option>
+                <option value="ONLINE_ITEMS">Typed questions from the bank</option><option value="PRINT_ONLY">Printed paper (offline exam)</option></select></div>
+            <div><label for="ppClass">Class</label><select id="ppClass"></select></div>
+            <div><label for="ppSubject">Subject</label><input id="ppSubject" maxlength="80"></div>
+            <div><label for="ppQuestions">Number of questions</label><input id="ppQuestions" type="number" min="1" max="500" required></div>
+            <div><label for="ppMarks">Maximum marks</label><input id="ppMarks" type="number" min="1" max="1000" required></div>
+            <div><label for="ppDuration">Duration (minutes)</label><input id="ppDuration" type="number" min="1" max="600" required></div>
+            <div><label for="ppLanguage">Language</label><select id="ppLanguage"><option value="en">English</option><option value="te">Telugu</option><option value="hi">Hindi</option></select></div>
+          </div>
+          <label for="ppInstructions">Instructions for students</label>
+          <textarea id="ppInstructions" rows="3" maxlength="20000"></textarea>
+          <label for="ppFile">File (PDF, DOCX, DOC, JPG or PNG; under 10 MB)</label>
+          <input id="ppFile" type="file" accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,application/pdf" required>
+          <button type="submit">Upload paper</button>
+        </form>
+        <input id="ppReplaceFile" type="file" class="hidden" accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,application/pdf">
+        <div id="paperDetail" class="hidden">
+          <h4 id="pdTitle"></h4>
+          <div id="pdReadiness"></div>
+          <div id="pdQuestions"></div>
+          <div id="pdVersions"></div>
+        </div>
+      </section>
+
       <!-- Everyone: account -->
       <section id="panelAccount" class="card panel hidden">
         <h3>My account</h3>
@@ -319,11 +415,40 @@
     </section>
   </main>
 
+  <!-- Paper viewer and PDF cutter (full screen) -->
+  <section id="viewerCard" class="overlay hidden" aria-labelledby="viewerTitle">
+    <div class="overlay-head"><strong id="viewerTitle">Paper</strong>
+      <span><button type="button" id="viewerPrint" class="small secondary">Print</button>
+      <button type="button" id="viewerClose" class="small">Close</button></span></div>
+    <div id="viewerPages" class="viewer-pages"></div>
+  </section>
+
+  <section id="cutterCard" class="overlay hidden" aria-labelledby="cutterTitle">
+    <div class="overlay-head"><strong id="cutterTitle">Cut paper into questions</strong>
+      <span><button type="button" id="cutterClose" class="small secondary">Close without saving</button></span></div>
+    <div class="cutter">
+      <div id="cutterPages" class="viewer-pages"></div>
+      <aside class="cutter-side">
+        <p class="muted">Boxes were proposed from the question numbers in the PDF. Check every box: drag on a page to draw a new box, click a box to select it.</p>
+        <div class="grid2">
+          <div><label for="cutDefaultTime">Expected time per question (s)</label><input id="cutDefaultTime" type="number" min="5" max="3600" value="60"></div>
+          <div><label for="cutDefaultMarks">Marks per question</label><input id="cutDefaultMarks" type="number" min="0" max="100" step="0.25" value="1"></div>
+        </div>
+        <div id="cutterList"></div>
+        <p id="cutterStatus" class="muted" role="status"></p>
+        <button type="button" id="cutterDelete" class="small secondary">Delete selected box</button>
+        <button type="button" id="cutterSave">Save questions</button>
+      </aside>
+    </div>
+  </section>
+
   <!-- Filled only while printing PIN slips -->
   <div id="printArea" aria-hidden="true"></div>
 
   <!-- orgCode and activateToken are reduced to safe characters in doGet, so printing them unescaped here is safe -->
   <script>window.APP_BOOT = { orgCode: <?!= JSON.stringify(orgCode) ?>, activateToken: <?!= JSON.stringify(activateToken) ?>, register: <?!= register ? 'true' : 'false' ?> };</script>
+  <?!= include('frontend/CutterLogic') ?>
   <?!= include('frontend/JavaScript') ?>
+  <?!= include('frontend/Papers') ?>
 </body>
 </html>

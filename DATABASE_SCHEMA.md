@@ -2,12 +2,12 @@
 
 Generated from `database/schema.src.js` by `tools/build-schema.js`. Do not edit by hand.
 
-**79 sheets** in five kinds of spreadsheet file.
+**80 sheets** in five kinds of spreadsheet file.
 
 | File kind | Sheets | Meaning |
 | --- | --- | --- |
 | PLATFORM | 16 | One spreadsheet for the whole platform. Never reset. |
-| CORE | 30 | One spreadsheet per organisation. |
+| CORE | 31 | One spreadsheet per organisation. |
 | COMMS | 9 | One spreadsheet per organisation. |
 | EXAM | 13 | One spreadsheet per examination. |
 | ACTIVITY | 11 | One spreadsheet per examination. |
@@ -813,6 +813,10 @@ Primary key: `question_id` (prefix `QUE`) · organisation-scoped
 | observed_sample | number |  |
 | difficulty_index | number |  |
 | discrimination_index | number |  |
+| options_count | number |  |
+| answer_format | string |  |
+| source_page | number |  |
+| source_box | json |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |
@@ -856,6 +860,8 @@ Primary key: `question_id` · organisation-scoped
 | tolerance | number |  |
 | explanation_html | string |  |
 | explanation_image_file_id | string |  |
+| key_set_by | string |  |
+| key_set_at | datetime |  |
 | confirmed_by | string |  |
 | confirmed_at | datetime |  |
 | created_at | datetime |  |
@@ -889,6 +895,37 @@ Primary key: `paper_id` (prefix `PAP`) · organisation-scoped
 | instructions_html | string |  |
 | file_id | string |  |
 | delivery_mode | string |  |
+| original_file_id | string |  |
+| pdf_file_id | string |  |
+| file_name | string |  |
+| mime_type | string |  |
+| size_bytes | number |  |
+| checksum | string |  |
+| version_group_id | string |  |
+| supersedes_paper_id | string |  |
+| cut_state | string |  |
+| created_at | datetime |  |
+| created_by | string |  |
+| updated_at | datetime |  |
+| updated_by | string |  |
+| row_version | number |  |
+| status | string |  |
+
+### PAPER_QUESTIONS
+
+Ordered list of questions in a question paper (including questions cut from an uploaded PDF)
+
+Primary key: `paper_question_id` (prefix `PQN`) · organisation-scoped
+
+| Column | Type | Required |
+| --- | --- | --- |
+| paper_question_id | string | ✓ |
+| org_id | string | ✓ |
+| paper_id | string | ✓ |
+| question_id | string | ✓ |
+| question_no | number |  |
+| section | string |  |
+| marks | number |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |

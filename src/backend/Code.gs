@@ -26,7 +26,7 @@ function api(action, payload, token) {
 
 /** Template helper: <?!= include('frontend/Styles') ?> */
 function include(name) {
-  var allowed = ['frontend/Styles', 'frontend/JavaScript'];
+  var allowed = ['frontend/Styles', 'frontend/JavaScript', 'frontend/CutterLogic', 'frontend/Papers'];
   if (allowed.indexOf(name) === -1) return '';
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }

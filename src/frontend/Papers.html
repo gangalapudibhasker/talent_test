@@ -1,0 +1,559 @@
+<script>
+/**
+ * Question bank, question papers, paper viewer and PDF cutter (Phase 5).
+ * Uses the shared helpers in window.App. KaTeX and PDF.js are loaded from a CDN only when these screens open.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, show = A.show, hide = A.hide, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
+  var KEY_LABELS = { MISSING: 'Key missing', WAITING_CONFIRMATION: 'Waiting for second person', CONFIRMED: 'Key confirmed' };
+  var CDN = {
+    katexCss: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css',
+    katex: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js',
+    katexAuto: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js',
+    pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+  };
+
+  // ------------------------------------------------------------------ loaders
+  var loaded = {};
+  function loadScript(url) {
+    if (loaded[url]) return loaded[url];
+    loaded[url] = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = url; s.onload = resolve; s.onerror = function () { delete loaded[url]; reject({ message: 'Could not load ' + url.split('/').pop() + '. Check the internet connection.' }); };
+      document.head.appendChild(s);
+    });
+    return loaded[url];
+  }
+  function loadKatex() {
+    if (!document.querySelector('link[data-katex]')) document.head.appendChild(el('link', { rel: 'stylesheet', href: CDN.katexCss, 'data-katex': '1' }));
+    return loadScript(CDN.katex).then(function () { return loadScript(CDN.katexAuto); });
+  }
+  function renderMath(node) {
+    loadKatex().then(function () {
+      window.renderMathInElement(node, { delimiters: [{ left: '\\(', right: '\\)', display: false }, { left: '\\[', right: '\\]', display: true }], throwOnError: false });
+    }).catch(function () { /* maths stays as text if KaTeX cannot load */ });
+  }
+  function loadPdfJs() {
+    return loadScript(CDN.pdf).then(function () {
+      if (window.pdfjsLib.GlobalWorkerOptions.workerSrc) return window.pdfjsLib;
+      // A worker from another origin is blocked by browsers, so it is loaded as text and started from a blob URL.
+      return fetch(CDN.pdfWorker).then(function (r) { return r.text(); }).then(function (code) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        return window.pdfjsLib;
+      });
+    });
+  }
+  function base64ToBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function readFile(input, maxBytes) {
+    return new Promise(function (resolve, reject) {
+      var f = input.files && input.files[0];
+      if (!f) return reject({ message: 'Choose a file first' });
+      if (f.size > maxBytes) return reject({ message: 'The file is too large' });
+      var r = new FileReader();
+      r.onload = function () { resolve({ fileName: f.name, mimeType: f.type || guessType(f.name), base64: String(r.result).split(',')[1] }); };
+      r.onerror = function () { reject({ message: 'Could not read the file' }); };
+      r.readAsDataURL(f);
+    });
+  }
+  function guessType(name) {
+    var ext = String(name).split('.').pop().toLowerCase();
+    return { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword',
+      png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }[ext] || '';
+  }
+  function chip(state) { return el('span', { class: 'chip ' + (state === 'CONFIRMED' ? 'ok' : state === 'MISSING' ? 'bad' : ''), text: KEY_LABELS[state] || state }); }
+
+  // ================================================================== QUESTION BANK
+  var bank = { offset: 0 };
+  A.fillClasses($('bkClass')); A.fillClasses($('qClass'));
+  A.registerPanel({ id: 'panelBank', label: 'Question bank', perm: 'QUESTION.MANAGE', load: function () { hide('qForm'); hide('keyForm'); searchBank(0); } });
+
+  function searchBank(offset) {
+    bank.offset = offset;
+    var box = clear($('bankList'));
+    call('questions.search', { text: $('bkText').value.trim(), class: $('bkClass').value, keyState: $('bkKey').value, offset: offset, limit: 50 }).then(function (r) {
+      $('bkCount').textContent = r.total + ' question' + (r.total === 1 ? '' : 's');
+      box.appendChild(A.table(['Question', 'Class', 'Topic', 'Marks', 'Time (s)', 'Key', ''], r.questions.map(function (q) {
+        return [q.hasImage && !q.preview.trim() ? '[image question]' : q.preview, q.class, q.topic, q.marks, q.expectedTimeSec, chip(q.keyState),
+          el('button', { type: 'button', class: 'secondary', text: 'Open', onclick: function () { openQuestion(q.questionId); } })];
+      })));
+      var pager = clear($('bkPager'));
+      if (r.offset > 0) pager.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Previous', onclick: function () { searchBank(r.offset - r.limit); } }));
+      if (r.offset + r.limit < r.total) pager.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Next', onclick: function () { searchBank(r.offset + r.limit); } }));
+    }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  $('bankSearch').addEventListener('submit', function (ev) { ev.preventDefault(); searchBank(0); });
+
+  function optionRow(label, html) {
+    var ta = el('textarea', { rows: '1', maxlength: '4000', 'aria-label': 'Option ' + label });
+    ta.value = html || '';
+    ta.addEventListener('input', preview);
+    return el('div', { class: 'opt-row' }, [el('strong', { text: label }), ta,
+      el('button', { type: 'button', class: 'secondary', 'aria-label': 'Remove option ' + label, text: '×', onclick: function (ev) {
+        if ($('qOptions').children.length <= 2) return message('A question needs at least 2 options', true);
+        ev.target.parentNode.remove(); relabel(); preview();
+      } })]);
+  }
+  function relabel() { Array.prototype.forEach.call($('qOptions').children, function (row, i) { row.firstChild.textContent = LABELS[i]; }); }
+  $('qAddOption').addEventListener('click', function () {
+    if ($('qOptions').children.length >= 6) return message('At most 6 options', true);
+    $('qOptions').appendChild(optionRow(LABELS[$('qOptions').children.length], '')); preview();
+  });
+  function optionValues() { return Array.prototype.map.call($('qOptions').querySelectorAll('textarea'), function (t) { return { option_html: t.value }; }); }
+
+  var previewTimer = null;
+  function preview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(function () {
+      var p = clear($('qPreview'));
+      // The preview shows the text as typed; the server keeps only safe formatting when it is saved.
+      p.appendChild(el('div', { text: $('qStem').value }));
+      if ($('qType').value !== 'NUMERIC') {
+        var list = el('ol', { type: 'A' });
+        optionValues().forEach(function (o) { list.appendChild(el('li', { text: o.option_html })); });
+        p.appendChild(list);
+      }
+      renderMath(p);
+    }, 300);
+  }
+  $('qStem').addEventListener('input', preview);
+  $('qType').addEventListener('change', function () { typeChanged(); preview(); });
+  function typeChanged() {
+    var t = $('qType').value;
+    t === 'IMAGE_MCQ' ? (hide('qTextBlock'), show('qOptionsCountWrap')) : (show('qTextBlock'), hide('qOptionsCountWrap'));
+    t === 'NUMERIC' ? (hide('qOptions'), hide('qAddOption')) : (show('qOptions'), show('qAddOption'));
+  }
+
+  $('bkNew').addEventListener('click', function () {
+    $('qForm').reset(); $('qId').value = ''; $('qVersion').value = '';
+    $('qFormTitle').textContent = 'New question';
+    $('qType').disabled = false;
+    hide('qImage'); hide('qArchive'); hide('keyForm');
+    var opts = clear($('qOptions'));
+    for (var i = 0; i < 4; i++) opts.appendChild(optionRow(LABELS[i], ''));
+    typeChanged(); preview(); show('qForm');
+    $('qForm').scrollIntoView();
+  });
+
+  function openQuestion(id) {
+    call('questions.get', { questionId: id }).then(function (q) {
+      $('qId').value = q.questionId; $('qVersion').value = q.rowVersion;
+      $('qFormTitle').textContent = 'Question (version ' + q.version + ')';
+      $('qType').value = q.type; $('qType').disabled = true;
+      $('qSubject').value = q.subject || ''; $('qClass').value = q.class || ''; $('qTopic').value = q.topic || ''; $('qChapter').value = q.chapter || '';
+      $('qDifficulty').value = q.difficulty || ''; $('qMarks').value = q.marks; $('qNegative').value = q.negativeMarks || 0;
+      $('qTime').value = q.expectedTimeSec || ''; $('qLanguage').value = q.language || 'en';
+      $('qStem').value = q.stemHtml || ''; $('qOptionsCount').value = String(q.optionsCount || 4);
+      var opts = clear($('qOptions'));
+      q.options.forEach(function (o) { opts.appendChild(optionRow(o.label, o.html)); });
+      if (q.imageFileId) {
+        call('questions.image', { fileId: q.imageFileId }).then(function (img) { $('qImage').src = 'data:' + img.mimeType + ';base64,' + img.base64; show('qImage'); });
+      } else hide('qImage');
+      show('qArchive'); typeChanged(); preview(); show('qForm');
+      openKey(q);
+      $('qForm').scrollIntoView();
+    }).catch(function (e) { message(e.message, true); });
+  }
+
+  $('qForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var type = $('qType').value;
+    var q = { question_type: type, subject: $('qSubject').value.trim(), class: $('qClass').value, topic: $('qTopic').value.trim(),
+      chapter: $('qChapter').value.trim(), difficulty: $('qDifficulty').value, marks: $('qMarks').value, negative_marks: $('qNegative').value,
+      expected_time_sec: $('qTime').value, language: $('qLanguage').value };
+    if (type === 'IMAGE_MCQ') q.options_count = Number($('qOptionsCount').value);
+    else { q.stem_html = $('qStem').value; if (type !== 'NUMERIC') q.options = optionValues(); }
+    var id = $('qId').value;
+    var req = id ? call('questions.update', { questionId: id, question: q, rowVersion: Number($('qVersion').value), clientRequestId: rid() })
+      : call('questions.create', { question: q, clientRequestId: rid() });
+    req.then(function (saved) { message('Question saved.'); openQuestion(saved.questionId); searchBank(bank.offset); })
+      .catch(function (e) { message(e.message, true); });
+  });
+  $('qArchive').addEventListener('click', function () {
+    if (!A.confirmAction('Remove this question from the bank? Papers that already use it keep their copy.')) return;
+    call('questions.archive', { questionId: $('qId').value, clientRequestId: rid() }).then(function () { hide('qForm'); hide('keyForm'); searchBank(bank.offset); })
+      .catch(function (e) { message(e.message, true); });
+  });
+
+  // answer key
+  var currentKeyQuestion = null;
+  function openKey(q) {
+    currentKeyQuestion = q;
+    call('keys.get', { questionId: q.questionId }).then(function (k) {
+      var st = clear($('keyState')); st.className = 'chip ' + (k.keyState === 'CONFIRMED' ? 'ok' : k.keyState === 'MISSING' ? 'bad' : ''); st.textContent = KEY_LABELS[k.keyState];
+      var numeric = q.type === 'NUMERIC';
+      numeric ? (hide('keyOptionsWrap'), show('keyNumericWrap')) : (show('keyOptionsWrap'), hide('keyNumericWrap'));
+      var box = clear($('keyOptions'));
+      var count = q.type === 'IMAGE_MCQ' ? q.optionsCount : q.options.length;
+      for (var i = 0; i < count; i++) {
+        var input = el('input', { type: q.type === 'MCQ_MULTI' ? 'checkbox' : 'radio', name: 'keyOpt', value: LABELS[i] });
+        if ((k.correctOptionLabels || []).indexOf(LABELS[i]) !== -1) input.checked = true;
+        box.appendChild(el('label', { class: 'inline' }, [input, ' ' + LABELS[i] + '  ']));
+      }
+      $('keyNumber').value = k.numericAnswer === null || k.numericAnswer === undefined ? '' : k.numericAnswer;
+      $('keyTolerance').value = k.tolerance || 0;
+      $('keyExplanation').value = k.explanationHtml || '';
+      $('keySetInfo').textContent = k.keyState === 'MISSING' ? '' : 'Set ' + new Date(k.setAt).toLocaleString() + (k.confirmedAt ? ' · confirmed ' + new Date(k.confirmedAt).toLocaleString() : '');
+      k.keyState === 'WAITING_CONFIRMATION' ? show('keyConfirm') : hide('keyConfirm');
+      show('keyForm');
+    }).catch(function (e) { message(e.message, true); });
+  }
+  $('keyForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var q = currentKeyQuestion;
+    var key = { explanation_html: $('keyExplanation').value };
+    if (q.type === 'NUMERIC') { key.numeric_answer = $('keyNumber').value; key.tolerance = $('keyTolerance').value; }
+    else key.correct_option_labels = Array.prototype.filter.call($('keyOptions').querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; });
+    call('keys.set', { questionId: q.questionId, key: key, clientRequestId: rid() })
+      .then(function () { message('Key saved. A second person must now confirm it.'); openKey(q); searchBank(bank.offset); })
+      .catch(function (e) { message(e.message, true); });
+  });
+  $('keyConfirm').addEventListener('click', function () {
+    call('keys.confirm', { questionId: currentKeyQuestion.questionId, clientRequestId: rid() })
+      .then(function () { message('Key confirmed.'); openKey(currentKeyQuestion); searchBank(bank.offset); })
+      .catch(function (e) { message(e.message, true); });
+  });
+
+  // ================================================================== QUESTION PAPERS
+  A.fillClasses($('ppClass'));
+  A.registerPanel({ id: 'panelPapers', label: 'Question papers', perm: 'PAPER.MANAGE', load: function () { hide('paperDetail'); loadPapers(); } });
+  var MODE_LABELS = { PDF_VIEW: 'PDF, one question per screen', ONLINE_ITEMS: 'Typed questions', PRINT_ONLY: 'Printed' };
+  var CUT_LABELS = { NOT_CUT: 'Not cut yet', PARTLY_CUT: 'Partly cut', CUT: 'Cut' };
+
+  function loadPapers() {
+    var box = clear($('papersList'));
+    call('papers.list', {}).then(function (list) {
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'No papers yet.' })); return; }
+      box.appendChild(A.table(['Title', 'Class', 'Questions', 'Mode', 'Version', 'State', ''], list.map(function (p) {
+        var actions = el('div');
+        if (A.can('PAPER.VIEW_BEFORE_EXAM')) actions.appendChild(el('button', { type: 'button', class: 'secondary', text: 'View', onclick: function () { viewPaper(p); } }));
+        if (p.deliveryMode === 'PDF_VIEW' && p.hasPdf && A.can('PAPER.VIEW_BEFORE_EXAM')) actions.appendChild(el('button', { type: 'button', text: 'Cut into questions', onclick: function () { openCutter(p); } }));
+        actions.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Details', onclick: function () { paperDetail(p); } }));
+        actions.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Replace file', onclick: function () { replacePaper(p); } }));
+        return [p.title, p.class, p.totalQuestions, MODE_LABELS[p.deliveryMode], 'v' + p.version, p.deliveryMode === 'PDF_VIEW' ? CUT_LABELS[p.cutState] || '' : '', actions];
+      })));
+    }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  $('paperForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = $('paperForm');
+    A.busy(f, true);
+    readFile($('ppFile'), 10 * 1024 * 1024).then(function (file) {
+      return call('papers.upload', { meta: { title: $('ppTitle').value.trim(), delivery_mode: $('ppMode').value, class: $('ppClass').value,
+        subject: $('ppSubject').value.trim(), total_questions: $('ppQuestions').value, max_marks: $('ppMarks').value, duration_min: $('ppDuration').value,
+        language: $('ppLanguage').value, instructions_html: $('ppInstructions').value }, file: file, clientRequestId: rid() });
+    }).then(function (p) { message('Paper uploaded.'); f.reset(); loadPapers(); paperDetail(p); })
+      .catch(function (e) { message(e.message, true); }).then(function () { A.busy(f, false); });
+  });
+
+  var replacing = null;
+  function replacePaper(p) { replacing = p; $('ppReplaceFile').value = ''; $('ppReplaceFile').click(); }
+  $('ppReplaceFile').addEventListener('change', function () {
+    if (!replacing || !$('ppReplaceFile').files.length) return;
+    if (!A.confirmAction('Upload a new version of "' + replacing.title + '"? The current version is kept as superseded, and questions cut from it stay with it.')) return;
+    readFile($('ppReplaceFile'), 10 * 1024 * 1024).then(function (file) {
+      return call('papers.replace', { paperId: replacing.paperId, file: file, clientRequestId: rid() });
+    }).then(function (p) { message('New version saved (v' + p.version + ').'); loadPapers(); paperDetail(p); })
+      .catch(function (e) { message(e.message, true); });
+  });
+
+  function paperDetail(p) {
+    show('paperDetail');
+    $('pdTitle').textContent = p.title + ' · v' + p.version;
+    var r = clear($('pdReadiness')), qbox = clear($('pdQuestions')), vbox = clear($('pdVersions'));
+    call('papers.readiness', { paperId: p.paperId }).then(function (res) {
+      r.appendChild(el('p', { class: res.ready ? 'notice' : 'warn', text: res.ready ? 'Ready for an exam.' : 'Not ready yet:' }));
+      if (res.problems.length) r.appendChild(el('ul', {}, res.problems.map(function (x) { return el('li', { text: x }); })));
+      if (res.warnings.length) r.appendChild(el('ul', { class: 'muted' }, res.warnings.map(function (x) { return el('li', { text: x }); })));
+    }).catch(function (e) { r.appendChild(el('p', { class: 'error', text: e.message })); });
+    if (p.deliveryMode !== 'PRINT_ONLY') {
+      call('papers.questions', { paperId: p.paperId }).then(function (qs) {
+        qbox.appendChild(el('h4', { text: 'Questions in this paper' }));
+        if (qs.length) qbox.appendChild(A.table(['No.', 'Question', 'Marks', 'Time (s)', 'Key', ''], qs.map(function (q) {
+          return [q.questionNo, q.hasImage && !q.preview.trim() ? '[image, page ' + q.sourcePage + ']' : q.preview, q.marks, q.expectedTimeSec, chip(q.keyState),
+            A.can('QUESTION.MANAGE') ? el('button', { type: 'button', class: 'secondary', text: 'Open in bank', onclick: function () { openInBank(q.questionId); } }) : null];
+        })));
+        if (p.deliveryMode === 'ONLINE_ITEMS' && A.can('QUESTION.MANAGE')) qbox.appendChild(bankPicker(p));
+      });
+    }
+    call('papers.versions', { versionGroupId: p.versionGroupId }).then(function (vs) {
+      if (vs.length < 2) return;
+      vbox.appendChild(el('h4', { text: 'Versions' }));
+      vbox.appendChild(A.table(['Version', 'File', 'Uploaded', 'State'], vs.map(function (v) {
+        return ['v' + v.version, v.fileName, new Date(v.uploadedAt).toLocaleString(), v.status === 'ACTIVE' ? 'Current' : 'Superseded'];
+      })));
+    });
+  }
+
+  function openInBank(questionId) {
+    var b = Array.prototype.filter.call(document.querySelectorAll('#homeTabs button'), function (x) { return x.textContent === 'Question bank'; })[0];
+    if (b) { b.click(); openQuestion(questionId); }
+  }
+
+  /** For typed-question papers: tick bank questions in the order they should appear. */
+  function bankPicker(p) {
+    var wrap = el('div');
+    var order = [];
+    var listBox = el('div');
+    var status = el('p', { class: 'muted' });
+    var load = el('button', { type: 'button', class: 'small secondary', text: 'Choose questions from the bank', onclick: function () {
+      call('questions.search', { class: p.class, limit: 200 }).then(function (r) {
+        clear(listBox);
+        listBox.appendChild(A.table(['', 'Question', 'Topic', 'Marks', 'Key'], r.questions.map(function (q) {
+          return [el('input', { type: 'checkbox', 'aria-label': 'Choose question', onchange: function (ev) {
+            if (ev.target.checked) order.push(q.questionId); else order = order.filter(function (x) { return x !== q.questionId; });
+            status.textContent = order.length + ' chosen (in the order ticked)';
+          } }), q.preview, q.topic, q.marks, chip(q.keyState)];
+        })));
+        show(save.id);
+      });
+    } });
+    var save = el('button', { type: 'button', class: 'small hidden', id: 'pickSave-' + p.paperId, text: 'Use these questions', onclick: function () {
+      call('papers.setQuestions', { paperId: p.paperId, items: order.map(function (id) { return { question_id: id }; }), clientRequestId: rid() })
+        .then(function () { message('Questions saved.'); paperDetail(p); }).catch(function (e) { message(e.message, true); });
+    } });
+    wrap.appendChild(load); wrap.appendChild(listBox); wrap.appendChild(status); wrap.appendChild(save);
+    return wrap;
+  }
+
+  // ================================================================== VIEWER
+  var viewing = null;
+  function renderPdfPages(base64, container, scaleFor) {
+    return loadPdfJs().then(function (pdfjs) { return pdfjs.getDocument({ data: base64ToBytes(base64) }).promise; }).then(function (doc) {
+      var pages = [];
+      var chain = Promise.resolve();
+      for (var n = 1; n <= doc.numPages; n++) {
+        (function (pageNo) {
+          chain = chain.then(function () { return doc.getPage(pageNo); }).then(function (page) {
+            var base = page.getViewport({ scale: 1 });
+            var display = scaleFor(base.width);
+            var viewport = page.getViewport({ scale: display });
+            var hi = page.getViewport({ scale: display * 2 });
+            var canvas = el('canvas');
+            canvas.width = Math.floor(hi.width); canvas.height = Math.floor(hi.height);
+            canvas.style.width = Math.floor(viewport.width) + 'px'; canvas.style.height = Math.floor(viewport.height) + 'px';
+            var wrap = el('div', { class: 'page-wrap', 'data-page': String(pageNo) }, [canvas]);
+            container.appendChild(wrap);
+            return page.render({ canvasContext: canvas.getContext('2d'), viewport: hi }).promise.then(function () {
+              return page.getTextContent();
+            }).then(function (tc) {
+              var items = tc.items.map(function (it) {
+                var pt = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
+                var h = (it.height || Math.abs(it.transform[3]) || 10) * display;
+                return { str: it.str, x: pt[0], y: pt[1] - h, h: h };
+              });
+              pages.push({ pageNo: pageNo, width: viewport.width, height: viewport.height, items: items, canvas: canvas, wrap: wrap });
+            });
+          });
+        })(n);
+      }
+      return chain.then(function () { return pages; });
+    });
+  }
+
+  function viewPaper(p) {
+    viewing = p;
+    $('viewerTitle').textContent = p.title + ' · v' + p.version;
+    var box = clear($('viewerPages'));
+    box.appendChild(el('p', { class: 'muted', text: 'Loading…' }));
+    show('viewerCard');
+    call('papers.view', { paperId: p.paperId }).then(function (f) {
+      clear(box);
+      if (f.mimeType.indexOf('image/') === 0) {
+        box.appendChild(el('div', { class: 'page-wrap' }, [el('img', { src: 'data:' + f.mimeType + ';base64,' + f.base64, alt: p.title })]));
+        return;
+      }
+      return renderPdfPages(f.base64, box, function (w) { return Math.min(1.5, (box.clientWidth - 40) / w); });
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  $('viewerClose').addEventListener('click', function () { hide('viewerCard'); clear($('viewerPages')); });
+  $('viewerPrint').addEventListener('click', function () {
+    // Print the rendered pages: copy them into the print area as images.
+    var area = clear($('printArea'));
+    Array.prototype.forEach.call($('viewerPages').querySelectorAll('canvas, img'), function (c) {
+      area.appendChild(el('img', { src: c.tagName === 'CANVAS' ? c.toDataURL('image/png') : c.src, style: 'width:100%;page-break-after:always' }));
+    });
+    window.print();
+  });
+
+  // ================================================================== CUTTER
+  var cut = { paper: null, pages: [], boxes: [], selected: null, drawing: null };
+
+  function openCutter(p) {
+    cut = { paper: p, pages: [], boxes: [], selected: null, drawing: null };
+    $('cutterTitle').textContent = 'Cut "' + p.title + '" into questions';
+    var box = clear($('cutterPages'));
+    box.appendChild(el('p', { class: 'muted', text: 'Loading the paper…' }));
+    clear($('cutterList'));
+    $('cutterStatus').textContent = '';
+    show('cutterCard');
+    call('papers.view', { paperId: p.paperId }).then(function (f) {
+      clear(box);
+      return renderPdfPages(f.base64, box, function (w) { return Math.min(1.4, (box.clientWidth - 40) / w); });
+    }).then(function (pages) {
+      cut.pages = pages.sort(function (a, b) { return a.pageNo - b.pageNo; });
+      cut.pages.forEach(attachDrawing);
+      var detected = CutterLogic.detect(cut.pages.map(function (pg) { return { pageNo: pg.pageNo, width: pg.width, height: pg.height, items: pg.items }; }));
+      detected.forEach(function (b) { addBox(b); });
+      $('cutterStatus').textContent = detected.length ? detected.length + ' boxes proposed. Check each one.' :
+        'No question numbers were found (the PDF may be scanned). Draw a box around each question.';
+      drawAll();
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  $('cutterClose').addEventListener('click', function () {
+    if (cut.boxes.length && !A.confirmAction('Close without saving the boxes?')) return;
+    hide('cutterCard'); clear($('cutterPages'));
+  });
+
+  function addBox(b) {
+    b.options = b.options || 4; b.correct = b.correct || '';
+    b.marks = b.marks === undefined ? Number($('cutDefaultMarks').value) || 1 : b.marks;
+    b.time = b.time === undefined ? Number($('cutDefaultTime').value) || 60 : b.time;
+    if (!b.number) b.number = cut.boxes.reduce(function (m, x) { return Math.max(m, x.number || 0); }, 0) + 1;
+    cut.boxes.push(b);
+    return b;
+  }
+
+  function pageOf(no) { return cut.pages.filter(function (p) { return p.pageNo === no; })[0]; }
+
+  function drawAll() {
+    cut.pages.forEach(function (p) { Array.prototype.forEach.call(p.wrap.querySelectorAll('.cut-box'), function (n) { n.remove(); }); });
+    cut.boxes.forEach(function (b) {
+      var node = el('div', { class: 'cut-box' + (b === cut.selected ? ' selected' : ''), style: 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px' },
+        [el('span', { text: 'Q' + b.number + (b.continuation ? ' (continued)' : '') })]);
+      node.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); select(b); });
+      pageOf(b.page).wrap.appendChild(node);
+    });
+    drawList();
+  }
+
+  function select(b) { cut.selected = b; drawAll(); }
+
+  function drawList() {
+    var list = clear($('cutterList'));
+    list.appendChild(el('div', { class: 'cut-row' }, ['No.', 'Options', 'Correct', 'Time (s)'].map(function (h) { return el('strong', { text: h }); })));
+    CutterLogic.renumber(cut.boxes).forEach(function (b) {
+      var num = el('input', { type: 'number', min: '1', max: '500', value: String(b.number), 'aria-label': 'Question number' });
+      num.addEventListener('change', function () { b.number = Number(num.value); drawAll(); });
+      var opts = el('select', { 'aria-label': 'Number of options' }, [2, 3, 4, 5, 6].map(function (n) { var o = el('option', { value: String(n), text: String(n) }); if (n === b.options) o.selected = true; return o; }));
+      opts.addEventListener('change', function () { b.options = Number(opts.value); if (b.correct && LABELS.indexOf(b.correct) >= b.options) b.correct = ''; drawList(); });
+      var corr = el('select', { 'aria-label': 'Correct option' }, [el('option', { value: '', text: '—' })].concat(LABELS.slice(0, b.options).map(function (l) {
+        var o = el('option', { value: l, text: l }); if (l === b.correct) o.selected = true; return o;
+      })));
+      corr.addEventListener('change', function () { b.correct = corr.value; });
+      var time = el('input', { type: 'number', min: '5', max: '3600', value: String(b.time), 'aria-label': 'Expected time in seconds' });
+      time.addEventListener('change', function () { b.time = Number(time.value); });
+      if (b.continuation) { opts.disabled = true; corr.disabled = true; time.disabled = true; }
+      var row = el('div', { class: 'cut-row' + (b === cut.selected ? ' selected' : '') }, [num, opts, corr, time]);
+      row.addEventListener('click', function (ev) { if (ev.target === row) { select(b); pageOf(b.page).wrap.scrollIntoView({ block: 'center' }); } });
+      list.appendChild(row);
+    });
+  }
+
+  function attachDrawing(p) {
+    p.wrap.addEventListener('pointerdown', function (ev) {
+      if (ev.target !== p.canvas) return;
+      var r = p.wrap.getBoundingClientRect();
+      cut.drawing = { page: p.pageNo, x0: ev.clientX - r.left, y0: ev.clientY - r.top, node: el('div', { class: 'cut-box selected' }) };
+      p.wrap.appendChild(cut.drawing.node);
+      p.wrap.setPointerCapture(ev.pointerId);
+    });
+    p.wrap.addEventListener('pointermove', function (ev) {
+      var d = cut.drawing;
+      if (!d || d.page !== p.pageNo) return;
+      var r = p.wrap.getBoundingClientRect();
+      var x = ev.clientX - r.left, y = ev.clientY - r.top;
+      d.box = { x: Math.min(d.x0, x), y: Math.min(d.y0, y), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
+      d.node.setAttribute('style', 'left:' + d.box.x + 'px;top:' + d.box.y + 'px;width:' + d.box.w + 'px;height:' + d.box.h + 'px');
+    });
+    p.wrap.addEventListener('pointerup', function () {
+      var d = cut.drawing;
+      cut.drawing = null;
+      if (!d) return;
+      d.node.remove();
+      if (d.box && d.box.w > 20 && d.box.h > 20) {
+        select(addBox({ page: p.pageNo, x: Math.round(d.box.x), y: Math.round(d.box.y), w: Math.round(d.box.w), h: Math.round(d.box.h) }));
+      }
+    });
+  }
+
+  $('cutterDelete').addEventListener('click', function () {
+    if (!cut.selected) return message('Click a box first', true);
+    cut.boxes = cut.boxes.filter(function (b) { return b !== cut.selected; });
+    cut.selected = null;
+    drawAll();
+  });
+
+  /** Crops one box from its page canvas (drawn at twice the display size). */
+  function cropCanvas(b) {
+    var p = pageOf(b.page);
+    var k = p.canvas.width / parseFloat(p.canvas.style.width);
+    var c = document.createElement('canvas');
+    c.width = Math.round(b.w * k); c.height = Math.round(b.h * k);
+    c.getContext('2d').drawImage(p.canvas, Math.round(b.x * k), Math.round(b.y * k), c.width, c.height, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  /** One image per question number: a question split over pages is stacked top to bottom. */
+  function questionImage(parts) {
+    var canvases = parts.map(cropCanvas);
+    var w = Math.max.apply(null, canvases.map(function (c) { return c.width; }));
+    var h = canvases.reduce(function (s, c) { return s + c.height; }, 0);
+    var out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    var ctx = out.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    var y = 0;
+    canvases.forEach(function (c) { ctx.drawImage(c, 0, y); y += c.height; });
+    var png = out.toDataURL('image/png');
+    if (png.length > 2.6 * 1024 * 1024) return { mimeType: 'image/jpeg', base64: out.toDataURL('image/jpeg', 0.9).split(',')[1] };
+    return { mimeType: 'image/png', base64: png.split(',')[1] };
+  }
+
+  $('cutterSave').addEventListener('click', function (ev) {
+    var groups = {};
+    cut.boxes.forEach(function (b) { (groups[b.number] = groups[b.number] || []).push(b); });
+    var numbers = Object.keys(groups).map(Number).sort(function (a, b) { return a - b; });
+    if (!numbers.length) return message('Draw at least one box', true);
+    var questions = numbers.map(function (n) {
+      var parts = groups[n].sort(function (a, b) { return a.page - b.page || a.y - b.y; });
+      var first = parts[0];
+      return { question_no: n, page: first.page, box: { x: first.x, y: first.y, w: first.w, h: first.h }, options_count: first.options,
+        correct_option: first.correct || undefined, marks: first.marks, expected_time_sec: first.time, parts: parts };
+    });
+    var bad = questions.filter(function (q) { return !q.expected_time_sec || q.expected_time_sec < 5; });
+    if (bad.length) return message('Expected time is missing for question ' + bad[0].question_no, true);
+    if (!A.confirmAction('Save ' + questions.length + ' questions? This replaces any earlier cut of this paper.')) return;
+    ev.target.disabled = true;
+    var batches = [];
+    for (var i = 0; i < questions.length; i += 5) batches.push(questions.slice(i, i + 5));
+    var done = 0;
+    batches.reduce(function (chain, batch, bi) {
+      return chain.then(function () {
+        $('cutterStatus').textContent = 'Saving questions ' + (done + 1) + '–' + (done + batch.length) + ' of ' + questions.length + '…';
+        var payload = batch.map(function (q) {
+          var item = Object.assign({}, q, { image: questionImage(q.parts) });
+          delete item.parts;
+          return item;
+        });
+        return call('papers.saveCut', { paperId: cut.paper.paperId, startOver: bi === 0, questions: payload, clientRequestId: rid() })
+          .then(function () { done += batch.length; });
+      });
+    }, Promise.resolve()).then(function () {
+      message(questions.length + ' questions saved.');
+      hide('cutterCard'); clear($('cutterPages'));
+      loadPapers(); paperDetail(cut.paper);
+    }).catch(function (e) {
+      $('cutterStatus').textContent = 'Stopped after ' + done + ' questions: ' + e.message + ' Saving again starts the cut afresh.';
+    }).then(function () { ev.target.disabled = false; });
+  });
+})();
+</script>

@@ -59,6 +59,27 @@
   .actions input { width: auto; flex: 1; min-width: 180px; }
   .pager { display: flex; gap: 8px; }
   .pager button { width: auto; padding: 6px 12px; font-size: 13px; margin-top: 4px; }
+  textarea { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid var(--line); border-radius: 6px; font-family: inherit; }
+  .preview { border: 1px dashed var(--line); border-radius: 6px; padding: 10px; min-height: 40px; background: #fcfcfd; }
+  .q-image { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
+  .opt-row { display: grid; grid-template-columns: 28px 1fr 32px; gap: 8px; align-items: start; margin-top: 8px; }
+  .opt-row button { margin: 0; padding: 6px; }
+  .overlay { position: fixed; inset: 0; background: #fff; z-index: 50; display: flex; flex-direction: column; }
+  .overlay-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); gap: 8px; }
+  .overlay-head button { margin: 0 0 0 6px; }
+  .viewer-pages { overflow: auto; flex: 1; padding: 12px; background: var(--bg); }
+  .page-wrap { position: relative; margin: 0 auto 16px; width: max-content; box-shadow: 0 1px 3px rgba(0,0,0,.15); background: #fff; touch-action: none; }
+  .page-wrap canvas, .page-wrap img { display: block; max-width: none; }
+  .cut-box { position: absolute; border: 2px solid #1f5fbf; background: rgba(31,95,191,.08); }
+  .cut-box.selected { border-color: #d93025; background: rgba(217,48,37,.10); }
+  .cut-box span { position: absolute; left: -2px; top: -22px; background: #1f5fbf; color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 4px 4px 0 0; }
+  .cut-box.selected span { background: #d93025; }
+  .cutter { display: grid; grid-template-columns: 1fr 360px; flex: 1; min-height: 0; }
+  .cutter-side { overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); }
+  .cut-row { display: grid; grid-template-columns: 50px 1fr 1fr 1fr; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .cut-row input, .cut-row select { padding: 6px; font-size: 13px; }
+  .cut-row.selected { background: #fde8e7; }
+  @media (max-width: 800px) { .cutter { grid-template-columns: 1fr; } }
   #printArea { display: none; }
   @media print {
     body > *:not(#printArea) { display: none !important; }
