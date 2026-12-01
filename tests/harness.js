@@ -87,6 +87,12 @@ function makeServices(options) {
     opens: 0
   };
 
+  // ---------------------------------------------------------------- Blobs
+  function makeBlob(bytes, mime, name) {
+    const b = Array.from(bytes);
+    return { getBytes: () => b.slice(), getContentType: () => mime, getName: () => name || 'blob', setName: (n) => { name = n; } };
+  }
+
   // ---------------------------------------------------------------- Drive
   function iter(list) { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; }
   function children(parentId, kind) { return [...files.values()].filter(f => f.parent === parentId && f.kind === kind && !f.trashed); }
@@ -97,7 +103,12 @@ function makeServices(options) {
       createFolder: (name) => { const r = { id: newId('fo'), name, kind: 'folder', parent: rec.id }; files.set(r.id, r); return folderObj(r); },
       getFoldersByName: (name) => iter(children(rec.id, 'folder').filter(f => f.name === name).map(folderObj)),
       getFolders: () => iter(children(rec.id, 'folder').map(folderObj)),
-      getFiles: () => iter(children(rec.id, 'spreadsheet').map(fileObj)),
+      getFiles: () => iter([...children(rec.id, 'spreadsheet'), ...children(rec.id, 'blob')].map(fileObj)),
+      createFile: (blob) => {
+        const r = { id: newId('fi'), name: blob.getName(), kind: 'blob', parent: rec.id, bytes: blob.getBytes().slice(), mime: blob.getContentType() };
+        files.set(r.id, r);
+        return fileObj(r);
+      },
       setTrashed: (t) => { rec.trashed = t; }
     };
   }
@@ -107,9 +118,14 @@ function makeServices(options) {
       getName: () => rec.name,
       moveTo: (folder) => { rec.parent = folder.getId(); },
       setTrashed: (t) => { rec.trashed = t; },
+      getBlob: () => {
+        if (rec.kind !== 'blob') throw new Error('getBlob on a non-blob file is not faked');
+        return makeBlob(rec.bytes, rec.mime, rec.name);
+      },
       makeCopy: (name, folder) => {
-        const copy = { id: newId('ss'), name, kind: rec.kind, parent: folder ? folder.getId() : rec.parent,
-          data: { sheets: rec.data.sheets.map(s => { const n = new FakeSheet(s.name); n.data = JSON.parse(JSON.stringify(s.data)); return n; }) } };
+        const copy = { id: newId(rec.kind === 'blob' ? 'fi' : 'ss'), name, kind: rec.kind, parent: folder ? folder.getId() : rec.parent };
+        if (rec.kind === 'blob') { copy.bytes = rec.bytes.slice(); copy.mime = rec.mime; }
+        else copy.data = { sheets: rec.data.sheets.map(s => { const n = new FakeSheet(s.name); n.data = JSON.parse(JSON.stringify(s.data)); return n; }) };
         files.set(copy.id, copy);
         return fileObj(copy);
       }
@@ -165,7 +181,10 @@ function makeServices(options) {
       if (fmt === 'H') return String(d.getUTCHours());
       throw new Error('formatDate pattern not faked: ' + fmt);
     },
-    sleep: () => {}
+    sleep: () => {},
+    base64Decode: (s) => Array.from(Buffer.from(String(s), 'base64')).map(b => (b > 127 ? b - 256 : b)),
+    base64Encode: (bytes) => Buffer.from(bytes.map(b => (b < 0 ? b + 256 : b))).toString('base64'),
+    newBlob: (bytes, mime, name) => makeBlob(bytes, mime, name)
   };
   const sentMail = [];
   const mail = { quota: options.mailQuota === undefined ? 100 : options.mailQuota };
@@ -175,6 +194,7 @@ function makeServices(options) {
   };
   const triggers = [];
   const ScriptApp = {
+    getService: () => ({ getUrl: () => options.webAppUrl === undefined ? 'https://script.google.com/macros/s/TEST/exec' : options.webAppUrl }),
     getProjectTriggers: () => triggers.slice(),
     deleteTrigger: (t) => { const i = triggers.indexOf(t); if (i >= 0) triggers.splice(i, 1); },
     newTrigger: (handler) => {
@@ -215,7 +235,7 @@ function loadApp(options) {
     constructor(...args) { if (args.length === 0) super(realDateNow() + services.inspect.clock.offsetMs); else super(...args); }
     static now() { return realDateNow() + services.inspect.clock.offsetMs; }
   };
-  const ctx = vm.createContext(Object.assign({ console, JSON, Math, Date: FakeDate, Error, Object, Array, String, Number, RegExp, Boolean, parseInt, isNaN }, services.globals));
+  const ctx = vm.createContext(Object.assign({ console, JSON, Math, Date: FakeDate, Error, Object, Array, String, Number, RegExp, Boolean, parseInt, isNaN, encodeURIComponent }, services.globals));
   const fileNames = fs.readdirSync(SRC).filter(f => f.endsWith('.gs')).sort();
   fileNames.forEach(f => vm.runInContext(fs.readFileSync(path.join(SRC, f), 'utf8'), ctx, { filename: f }));
   return { ctx, inspect: services.inspect, run: (code) => vm.runInContext(code, ctx) };

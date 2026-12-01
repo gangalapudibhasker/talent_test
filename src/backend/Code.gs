@@ -8,6 +8,10 @@ function doGet(e) {
   var t = HtmlService.createTemplateFromFile('frontend/Index');
   var orgCode = e && e.parameter && e.parameter.org ? String(e.parameter.org).replace(/[^A-Za-z0-9]/g, '').substring(0, 10) : '';
   t.orgCode = orgCode;
+  // Activation links carry a 64-character hex token; anything else is dropped.
+  var activate = e && e.parameter && e.parameter.activate ? String(e.parameter.activate) : '';
+  t.activateToken = /^[0-9a-f]{64}$/.test(activate) ? activate : '';
+  t.register = !!(e && e.parameter && e.parameter.register);
   t.appName = Config.get('APP_NAME');
   return t.evaluate()
     .setTitle(Config.get('APP_NAME'))

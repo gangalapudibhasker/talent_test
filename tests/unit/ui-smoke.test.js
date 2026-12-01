@@ -1,0 +1,147 @@
+/**
+ * Browser smoke test: renders the real Index.html (template tags filled in the way HtmlService would),
+ * wires google.script.run to the real backend running on the in-memory fakes, and clicks through
+ * the main Phase 3 flows: register an organisation, approve it, activate, sign in, add a user.
+ */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+const { bootPlatform } = require('../harness');
+
+const FRONT = path.resolve(__dirname, '../../src/frontend');
+
+function renderPage(vars) {
+  let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
+  html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
+  html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' +
+    fs.readFileSync(path.join(FRONT, 'JavaScript.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '') + '};</script>');
+  html = html.replace('<?= appName ?>', 'Talent Test Platform');
+  html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
+  html = html.replace('<?!= JSON.stringify(activateToken) ?>', JSON.stringify(vars.activateToken || ''));
+  html = html.replace("<?!= register ? 'true' : 'false' ?>", vars.register ? 'true' : 'false');
+  if (/<\?/.test(html)) throw new Error('Unfilled template tag left in page');
+  return html;
+}
+
+const openWindows = [];
+afterEach(() => { while (openWindows.length) openWindows.pop().close(); });
+
+function openPage(backend, vars) {
+  const dom = new JSDOM(renderPage(vars || {}), { runScripts: 'dangerously', url: 'https://example.invalid/exec' });
+  const w = dom.window;
+  openWindows.push(w);
+  w.confirm = () => true;
+  w.google = { script: { get run() {
+    let ok = () => {}, fail = () => {};
+    const runner = {
+      withSuccessHandler(f) { ok = f; return runner; },
+      withFailureHandler(f) { fail = f; return runner; },
+      api(action, payload, token) {
+        const clean = JSON.parse(JSON.stringify(payload || {})); // what google.script.run serialises
+        setTimeout(() => { try { ok(backend.ctx.api(action, clean, token)); } catch (e) { fail(e); } }, 0);
+      }
+    };
+    return runner;
+  } } };
+  w.__START__();
+  return w;
+}
+
+const tick = () => new Promise(r => setTimeout(r, 5));
+async function settle(n = 8) { for (let i = 0; i < n; i++) await tick(); }
+const visible = (w, id) => !w.document.getElementById(id).classList.contains('hidden');
+function type(w, id, value) { w.document.getElementById(id).value = value; }
+function submit(w, id) { w.document.getElementById(id).dispatchEvent(new w.Event('submit', { cancelable: true })); }
+function click(w, id) { w.document.getElementById(id).click(); }
+
+describe('Screens, end to end in a simulated browser', () => {
+  test('a forum registers, the platform administrator approves, the contact activates and adds a district administrator', async () => {
+    const backend = bootPlatform();
+    const pt = backend.ctx.api('auth.loginPlatform', backend.platformAdmin).data.token;
+    backend.ctx.api('platform.geo.import', { csv: 'district_code,district_name\nD01,North District' }, pt);
+
+    // 1. Public registration with a preset
+    let w = openPage(backend, { register: true });
+    await settle();
+    expect(visible(w, 'registerCard')).toBe(true);
+    const sel = w.document.getElementById('regPreset');
+    const etf = Array.from(sel.options).find(o => o.textContent === 'English Teachers Forum');
+    sel.value = etf.value;
+    sel.dispatchEvent(new w.Event('change'));
+    expect(w.document.getElementById('regFullName').value).toBe('English Teachers Forum');
+    expect(Array.from(sel.options).some(o => o.textContent === 'Other – Enter Organization Name')).toBe(true);
+    type(w, 'regContactName', 'Forum Secretary');
+    type(w, 'regContactEmail', 'etf.secretary@example.invalid');
+    submit(w, 'registerForm');
+    await settle();
+    expect(w.document.getElementById('registerError').textContent).toBe('');
+    expect(visible(w, 'registerDone')).toBe(true);
+
+    // 2. Platform administrator approves
+    w = openPage(backend, {});
+    await settle();
+    w.document.getElementById('platformLink').click();
+    type(w, 'pEmail', backend.platformAdmin.email);
+    type(w, 'pPassword', backend.platformAdmin.password);
+    submit(w, 'platformForm');
+    await settle();
+    expect(visible(w, 'homeCard')).toBe(true);
+    expect(visible(w, 'panelRequests')).toBe(true);
+    const approve = Array.from(w.document.querySelectorAll('#requestsList button')).find(b => b.textContent === 'Approve and set up');
+    approve.click();
+    await settle();
+    const link = w.document.querySelector('#requestsList code').textContent;
+    expect(link).toMatch(/\?org=ETF&activate=[0-9a-f]{64}$/);
+
+    // 3. Contact opens the activation link, sets a password and signs in
+    const token = /activate=([0-9a-f]+)/.exec(link)[1];
+    w = openPage(backend, { orgCode: 'ETF', activateToken: token });
+    await settle();
+    expect(w.document.getElementById('orgTitle').textContent).toBe('English Teachers Forum Talent Test');
+    expect(visible(w, 'activateCard')).toBe(true);
+    type(w, 'actPassword', 'etf-strong-passphrase');
+    type(w, 'actPassword2', 'etf-strong-passphrase');
+    submit(w, 'activateForm');
+    await settle();
+    expect(visible(w, 'loginCard')).toBe(true);
+    expect(w.document.getElementById('email').value).toBe('etf.secretary@example.invalid');
+    type(w, 'password', 'etf-strong-passphrase');
+    submit(w, 'staffForm');
+    await settle();
+    expect(visible(w, 'homeCard')).toBe(true);
+    const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
+    expect(tabs).toEqual(['Profile', 'Users', 'My account']);
+    expect(w.document.body.textContent).not.toMatch(/Mathematics/);
+
+    // 4. Add a district administrator through the Users screen
+    Array.from(w.document.querySelectorAll('#homeTabs button')).find(b => b.textContent === 'Users').click();
+    await settle();
+    type(w, 'userName', 'North Admin');
+    type(w, 'userEmail', 'north.etf@example.invalid');
+    const role = w.document.getElementById('userRole');
+    role.value = 'DISTRICT_ADMIN';
+    role.dispatchEvent(new w.Event('change'));
+    await settle();
+    const dSel = w.document.getElementById('userDistrict');
+    dSel.value = Array.from(dSel.options).find(o => o.textContent === 'North District').value;
+    submit(w, 'userForm');
+    await settle();
+    expect(visible(w, 'userLinkBox')).toBe(true);
+    expect(w.document.getElementById('usersList').textContent).toContain('North Admin');
+    expect(w.document.getElementById('usersList').textContent).toContain('District administrator');
+  });
+
+  test('a student sees only the student login, branded for their organisation', async () => {
+    const backend = bootPlatform();
+    const w = openPage(backend, { orgCode: 'BETA' });
+    await settle();
+    expect(w.document.getElementById('orgTitle').textContent).toBe('BETA Test Organisation Talent Test');
+    type(w, 'regNo', backend.orgs.BETA.student.regNo);
+    type(w, 'pin', backend.orgs.BETA.student.pin);
+    submit(w, 'studentForm');
+    await settle();
+    expect(visible(w, 'homeCard')).toBe(true);
+    const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
+    expect(tabs).toEqual(['My account']);
+  });
+});

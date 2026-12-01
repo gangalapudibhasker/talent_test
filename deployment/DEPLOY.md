@@ -32,15 +32,17 @@ Each push rebuilds the schema files first. `npm test` must pass before any push.
    Without them, the deploying account becomes the first platform administrator.
 3. In the editor, choose the function `setupPlatform` and press **Run**. Accept the permission prompts.
 4. Open **Executions** and copy the temporary password from the log. Sign in and change it at once.
-5. Development only: run `devSeedSampleData` to create two invented sample organisations (SAMPA, SAMPB)
+5. After deploying the web app (section 5), load districts, mandals and schools: sign in as platform administrator, open **Geography**, and import a CSV (template: `database/samples/geography-template.csv`).
+6. Development only: run `devSeedSampleData` to create two invented sample organisations (SAMPA, SAMPB)
    with one administrator and one student each; their logins are in the execution log.
-6. For production, set the script property `ENVIRONMENT` to `production` **before** running setup.
+7. For production, set the script property `ENVIRONMENT` to `production` **before** running setup.
 
 ## 5. Deploy the web app
 
 1. **Deploy → New deployment → Web app**.
 2. Execute as: **Me**. Who has access: **Anyone**.
-3. Copy the web app URL. Organisation links are `<URL>?org=<CODE>`.
+3. Copy the web app URL. Organisation links are `<URL>?org=<CODE>`; the registration form is `<URL>?register=1`.
+   Add it as the script property `WEB_APP_URL`, so activation links in emails point to it.
 4. For later releases, use **Manage deployments → Edit → New version** on the same deployment so the URL never changes.
    From the terminal: `clasp version "v0.2.0"` then `clasp deploy --deploymentId <ID> --description "v0.2.0"`.
 

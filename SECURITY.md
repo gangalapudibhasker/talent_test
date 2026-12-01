@@ -34,7 +34,18 @@
 - Every write, login and denial is audited. Audit failures never block the user; they are retried.
 - Unexpected errors return a reference number, never internal details.
 
+## Phase 3 additions
+- New staff never receive a password by email. They get a one-time activation link (stored only as a hash,
+  valid 72 hours) and choose their own password. Password resets use the same mechanism.
+- Delegation: an organisation administrator may appoint any organisation role; a district administrator may
+  appoint mandal coordinators, school coordinators, guide teachers and evaluators in their own district only.
+  Scopes are checked against the master geography. The last active organisation administrator cannot be removed.
+- Organisation registration is public but rate-limited; a request does nothing until the platform administrator
+  approves it. Look-alike names (including abbreviations) are flagged as possible duplicates.
+- Uploaded logos are checked for PNG/JPEG signatures and size. Logos are the only files served without sign-in.
+- Organisation setup is a recorded checklist; an organisation stays PROVISIONING (no sign-in possible) until every step succeeds.
+
 ## Tested
-See `tests/unit/`: 46 tests cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 76 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

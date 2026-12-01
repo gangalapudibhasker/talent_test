@@ -26,6 +26,11 @@ var Config = (function () {
     HASH_ITERATIONS: 1000,
     OTP_MINUTES: 10,
     OTP_LENGTH: 6,
+    ACTIVATION_HOURS: 72,
+
+    // Uploads
+    LOGO_MAX_BYTES: 300 * 1024,
+    GEO_IMPORT_MAX_ROWS: 5000,
 
     // Rate limits per session (or per login identifier) per minute
     RATE_LIMIT_PER_MINUTE: 120,
@@ -59,6 +64,12 @@ var Config = (function () {
     backupFolderId: function () { return props().getProperty(PROP_BACKUP_FOLDER_ID); },
     setBackupFolderId: function (id) { props().setProperty(PROP_BACKUP_FOLDER_ID, id); },
     environment: function () { return props().getProperty(PROP_ENVIRONMENT) || 'development'; },
+    /** Address of the deployed web app, used in activation links. Script property WEB_APP_URL overrides. */
+    webAppUrl: function () {
+      var override = props().getProperty('WEB_APP_URL');
+      if (override) return override;
+      try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
+    },
     isConfigured: function () { return !!props().getProperty(PROP_PLATFORM_FILE_ID); }
   };
 })();

@@ -233,7 +233,7 @@ var Db = (function () {
       if (d.orgScoped && this.orgId && current.org_id !== this.orgId) {
         throw new AppError('ORG_DENIED', 'This record belongs to another organisation');
       }
-      if (patch && patch.org_id && patch.org_id !== current.org_id) {
+      if (d.orgScoped && patch && patch.org_id && patch.org_id !== current.org_id) {
         throw new AppError('ORG_DENIED', 'A record cannot be moved to another organisation');
       }
       if (expectedVersion !== undefined && expectedVersion !== null && Number(current.row_version) !== Number(expectedVersion)) {

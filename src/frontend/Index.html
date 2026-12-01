@@ -7,6 +7,7 @@
 </head>
 <body>
   <header class="app-header">
+    <img id="orgLogo" class="org-logo hidden" alt="">
     <div class="brand">
       <div id="orgTitle" class="org-title"><?= appName ?></div>
       <div id="orgSubtitle" class="org-subtitle"></div>
@@ -14,23 +15,79 @@
   </header>
 
   <main id="app">
-    <!-- Organisation chooser (shown when no ?org= code is in the link) -->
-    <section id="orgChooser" class="card hidden" aria-labelledby="orgChooserTitle">
+    <p id="globalMessage" class="notice hidden" role="status"></p>
+
+    <!-- ===================== Organisation chooser ===================== -->
+    <section id="orgChooser" class="card narrow hidden" aria-labelledby="orgChooserTitle">
       <h2 id="orgChooserTitle">Choose your organisation <span class="te">/ మీ సంస్థను ఎంచుకోండి</span></h2>
       <label for="orgSelect">Organisation</label>
       <select id="orgSelect"></select>
       <button id="orgContinue" type="button">Continue</button>
-      <p class="muted">Platform administrators: <a href="#" id="platformLink">sign in here</a>.</p>
+      <p class="muted">New organisation? <a href="#" id="registerLink">Register it here</a>.<br>
+        Platform administrators: <a href="#" id="platformLink">sign in here</a>.</p>
     </section>
 
-    <!-- Login -->
-    <section id="loginCard" class="card hidden" aria-labelledby="loginTitle">
+    <!-- ===================== Organisation registration (public) ===================== -->
+    <section id="registerCard" class="card hidden" aria-labelledby="registerTitle">
+      <h2 id="registerTitle">Register an organisation <span class="te">/ సంస్థ నమోదు</span></h2>
+      <form id="registerForm" autocomplete="off">
+        <label for="regPreset">Organisation</label>
+        <select id="regPreset" required></select>
+        <p class="muted">Choose from the list, or choose "Other" and type any organisation name.</p>
+        <div class="grid2">
+          <div><label for="regFullName">Organisation full name</label><input id="regFullName" required maxlength="120"></div>
+          <div><label for="regShortName">Short name (2&ndash;10 letters)</label><input id="regShortName" required maxlength="10" autocapitalize="characters"></div>
+          <div><label for="regNameTe">Name in Telugu (optional)</label><input id="regNameTe" maxlength="120"></div>
+          <div><label for="regNameHi">Name in Hindi (optional)</label><input id="regNameHi" maxlength="120"></div>
+          <div><label for="regSubject">Subject / discipline</label><input id="regSubject" maxlength="80"></div>
+          <div><label for="regType">Organisation type</label>
+            <select id="regType">
+              <option value="SUBJECT_FORUM">Subject forum</option>
+              <option value="TEACHERS_ASSOCIATION">Teachers' association</option>
+              <option value="SCHOOL_MANAGEMENT">School management</option>
+              <option value="EDUCATION_SOCIETY">Education society</option>
+              <option value="OTHER">Other</option>
+            </select></div>
+        </div>
+        <label for="regLogo">Logo (PNG or JPG, under 300 KB, optional)</label>
+        <input id="regLogo" type="file" accept="image/png,image/jpeg">
+        <h3>Person who will run it</h3>
+        <div class="grid2">
+          <div><label for="regContactName">Name</label><input id="regContactName" required maxlength="100"></div>
+          <div><label for="regContactEmail">Email</label><input id="regContactEmail" type="email" required maxlength="150"></div>
+          <div><label for="regContactMobile">Mobile</label><input id="regContactMobile" inputmode="tel" maxlength="20"></div>
+        </div>
+        <button type="submit">Send registration request</button>
+        <button type="button" id="registerCancel" class="secondary">Back</button>
+      </form>
+      <div id="registerDone" class="hidden">
+        <p><strong>Request sent.</strong> The platform administrator will review it. When it is approved, an activation link is emailed to the contact person.</p>
+        <p id="registerDup" class="warn hidden">A similar organisation is already registered or requested; the administrator will check this.</p>
+        <button type="button" id="registerAgain" class="secondary">Done</button>
+      </div>
+      <p id="registerError" class="error" role="alert"></p>
+    </section>
+
+    <!-- ===================== Activation (set password) ===================== -->
+    <section id="activateCard" class="card narrow hidden" aria-labelledby="activateTitle">
+      <h2 id="activateTitle">Choose your password</h2>
+      <form id="activateForm" autocomplete="off">
+        <label for="actPassword">New password (at least 10 characters)</label>
+        <input id="actPassword" type="password" required minlength="10" maxlength="200">
+        <label for="actPassword2">Type it again</label>
+        <input id="actPassword2" type="password" required minlength="10" maxlength="200">
+        <button type="submit">Save password</button>
+      </form>
+      <p id="activateError" class="error" role="alert"></p>
+    </section>
+
+    <!-- ===================== Login ===================== -->
+    <section id="loginCard" class="card narrow hidden" aria-labelledby="loginTitle">
       <h2 id="loginTitle">Sign in <span class="te">/ సైన్ ఇన్</span></h2>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" id="tabStudent" class="tab active" aria-selected="true">Student <span class="te">విద్యార్థి</span></button>
         <button type="button" role="tab" id="tabStaff" class="tab" aria-selected="false">Staff <span class="te">సిబ్బంది</span></button>
       </div>
-
       <form id="studentForm" autocomplete="off">
         <label for="regNo">Registration number <span class="te">/ రిజిస్ట్రేషన్ నంబర్</span></label>
         <input id="regNo" required maxlength="40" autocapitalize="characters">
@@ -38,7 +95,6 @@
         <input id="pin" type="password" inputmode="numeric" required maxlength="64">
         <button type="submit">Sign in</button>
       </form>
-
       <form id="staffForm" class="hidden" autocomplete="off">
         <label for="email">Email</label>
         <input id="email" type="email" required maxlength="200">
@@ -46,7 +102,6 @@
         <input id="password" type="password" required maxlength="200">
         <button type="submit">Sign in</button>
       </form>
-
       <form id="platformForm" class="hidden" autocomplete="off">
         <p class="muted">Platform administrator</p>
         <label for="pEmail">Email</label>
@@ -55,7 +110,6 @@
         <input id="pPassword" type="password" required maxlength="200">
         <button type="submit">Sign in</button>
       </form>
-
       <form id="otpForm" class="hidden" autocomplete="off">
         <p>A sign-in code was sent to your email.</p>
         <label for="otp">Code</label>
@@ -65,22 +119,138 @@
       <p id="loginError" class="error" role="alert"></p>
     </section>
 
-    <!-- Signed in -->
-    <section id="homeCard" class="card hidden" aria-labelledby="homeTitle">
-      <h2 id="homeTitle">Welcome</h2>
-      <p id="whoami"></p>
-      <p class="muted">Phase 2 build: sign-in, sessions and permissions. Dashboards arrive in the next phases.</p>
-      <div id="healthBox" class="hidden">
+    <!-- ===================== Signed in ===================== -->
+    <section id="homeCard" class="hidden" aria-labelledby="homeTitle">
+      <div class="home-head">
+        <div><h2 id="homeTitle">Welcome</h2><p id="whoami" class="muted"></p></div>
+        <button id="logoutBtn" type="button" class="secondary small">Sign out</button>
+      </div>
+      <nav id="homeTabs" class="tabs wrap" role="tablist"></nav>
+
+      <!-- Platform: registration requests -->
+      <section id="panelRequests" class="card panel hidden">
+        <h3>Registration requests</h3>
+        <div id="requestsList"></div>
+      </section>
+
+      <!-- Platform: organisations -->
+      <section id="panelOrgs" class="card panel hidden">
+        <h3>Organisations</h3>
+        <div id="orgsList"></div>
+      </section>
+
+      <!-- Platform: presets -->
+      <section id="panelPresets" class="card panel hidden">
+        <h3>Ready-made organisation choices</h3>
+        <p class="muted">These appear on the registration form. "Other" lets anyone type a new name.</p>
+        <div id="presetsList"></div>
+        <form id="presetForm" autocomplete="off">
+          <h4 id="presetFormTitle">Add a choice</h4>
+          <input type="hidden" id="presetId"><input type="hidden" id="presetVersion">
+          <div class="grid2">
+            <div><label for="presetName">Display name</label><input id="presetName" required maxlength="120"></div>
+            <div><label for="presetShort">Suggested short name</label><input id="presetShort" maxlength="10"></div>
+            <div><label for="presetSubject">Subject</label><input id="presetSubject" maxlength="80"></div>
+            <div><label for="presetOrder">Order</label><input id="presetOrder" type="number" min="1" max="999"></div>
+            <div><label for="presetType">Type</label>
+              <select id="presetType">
+                <option value="SUBJECT_FORUM">Subject forum</option><option value="TEACHERS_ASSOCIATION">Teachers' association</option>
+                <option value="SCHOOL_MANAGEMENT">School management</option><option value="EDUCATION_SOCIETY">Education society</option>
+                <option value="OTHER">Other</option>
+              </select></div>
+            <div><label><input type="checkbox" id="presetActive" checked> Shown on the form</label></div>
+          </div>
+          <button type="submit">Save choice</button>
+          <button type="button" id="presetReset" class="secondary">Clear</button>
+        </form>
+      </section>
+
+      <!-- Platform: geography -->
+      <section id="panelGeo" class="card panel hidden">
+        <h3>Districts, mandals and schools</h3>
+        <p id="geoCounts" class="muted"></p>
+        <label for="geoFile">CSV file</label>
+        <input id="geoFile" type="file" accept=".csv,text/csv">
+        <p class="muted">Columns: district_code, district_name, district_name_te, mandal_code, mandal_name, mandal_name_te, udise_code, school_name, school_name_te, management_type, address, pincode. Existing records are updated; nothing is deleted.</p>
+        <button id="geoImport" type="button">Import</button>
+        <pre id="geoReport" class="hidden"></pre>
+      </section>
+
+      <!-- Platform: health -->
+      <section id="panelHealth" class="card panel hidden">
         <h3>System health</h3>
         <pre id="healthOut"></pre>
-        <button id="healthRefresh" type="button">Refresh</button>
-      </div>
-      <button id="logoutBtn" type="button" class="secondary">Sign out</button>
+        <button id="healthRefresh" type="button" class="secondary">Refresh</button>
+        <button id="backupNow" type="button">Run backup now</button>
+      </section>
+
+      <!-- Organisation: profile and branding -->
+      <section id="panelProfile" class="card panel hidden">
+        <h3>Organisation profile and branding</h3>
+        <form id="profileForm" autocomplete="off">
+          <p class="muted">Short name: <strong id="profShort"></strong> (cannot be changed)</p>
+          <div class="grid2">
+            <div><label for="profFullName">Full name</label><input id="profFullName" required maxlength="120"></div>
+            <div><label for="profSubject">Subject / discipline</label><input id="profSubject" maxlength="80"></div>
+            <div><label for="profNameTe">Name in Telugu</label><input id="profNameTe" maxlength="120"></div>
+            <div><label for="profNameHi">Name in Hindi</label><input id="profNameHi" maxlength="120"></div>
+            <div><label for="profHeader">Page heading</label><input id="profHeader" maxlength="120"></div>
+            <div><label for="profSender">Email sender name</label><input id="profSender" maxlength="60"></div>
+            <div><label for="profReply">Reply-to email</label><input id="profReply" type="email" maxlength="150"></div>
+            <div><label for="profFooter">Footer text</label><input id="profFooter" maxlength="200"></div>
+            <div><label for="profPrimary">Main colour</label><input id="profPrimary" type="color"></div>
+            <div><label for="profSecondary">Second colour</label><input id="profSecondary" type="color"></div>
+          </div>
+          <p class="muted">The heading may use {OrganizationName}; it is replaced by the full name.</p>
+          <button type="submit">Save profile</button>
+        </form>
+        <h4>Logo</h4>
+        <input id="profLogo" type="file" accept="image/png,image/jpeg">
+        <button id="profLogoUpload" type="button" class="secondary">Upload logo</button>
+        <h4>Examination title preview</h4>
+        <div class="grid2">
+          <div><label for="titleYear">Academic year</label><input id="titleYear" placeholder="YYYY-YY" maxlength="12"></div>
+          <div><button id="titlePreview" type="button" class="secondary">Show title</button></div>
+        </div>
+        <ul id="titleOut" class="plain"></ul>
+      </section>
+
+      <!-- Organisation: users and roles -->
+      <section id="panelUsers" class="card panel hidden">
+        <h3>Users and roles</h3>
+        <div id="usersList"></div>
+        <form id="userForm" autocomplete="off">
+          <h4>Add a user</h4>
+          <div class="grid2">
+            <div><label for="userName">Name</label><input id="userName" required maxlength="100"></div>
+            <div><label for="userEmail">Email</label><input id="userEmail" type="email" required maxlength="150"></div>
+            <div><label for="userMobile">Mobile</label><input id="userMobile" inputmode="tel" maxlength="20"></div>
+            <div><label for="userRole">Role</label><select id="userRole" required></select></div>
+            <div id="wrapDistrict" class="hidden"><label for="userDistrict">District</label><select id="userDistrict"></select></div>
+            <div id="wrapMandal" class="hidden"><label for="userMandal">Mandal</label><select id="userMandal"></select></div>
+            <div id="wrapSchool" class="hidden"><label for="userSchool">School</label><select id="userSchool"></select></div>
+          </div>
+          <button type="submit">Add user and create activation link</button>
+        </form>
+        <div id="userLinkBox" class="notice hidden"></div>
+      </section>
+
+      <!-- Everyone: account -->
+      <section id="panelAccount" class="card panel hidden">
+        <h3>My account</h3>
+        <form id="changeForm" autocomplete="off">
+          <label for="curSecret">Current password or PIN</label>
+          <input id="curSecret" type="password" required maxlength="200">
+          <label for="newSecret">New password or PIN</label>
+          <input id="newSecret" type="password" required maxlength="200">
+          <button type="submit">Change</button>
+        </form>
+      </section>
     </section>
   </main>
 
-  <!-- orgCode is reduced to letters and digits in doGet, so printing it unescaped here is safe -->
-  <script>window.APP_BOOT = { orgCode: <?!= JSON.stringify(orgCode) ?> };</script>
+  <!-- orgCode and activateToken are reduced to safe characters in doGet, so printing them unescaped here is safe -->
+  <script>window.APP_BOOT = { orgCode: <?!= JSON.stringify(orgCode) ?>, activateToken: <?!= JSON.stringify(activateToken) ?>, register: <?!= register ? 'true' : 'false' ?> };</script>
   <?!= include('frontend/JavaScript') ?>
 </body>
 </html>

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -330,6 +330,11 @@
         {
           "name": "decided_at",
           "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "decision_reason",
+          "type": "string",
           "required": false
         },
         {
@@ -1509,6 +1514,16 @@
         },
         {
           "name": "last_login_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "activation_token_hash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "activation_expires_at",
           "type": "datetime",
           "required": false
         },

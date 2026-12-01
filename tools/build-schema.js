@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const { SHEETS, STANDARD_COLUMNS, LOG_COLUMNS } = require(path.join(ROOT, 'database/schema.src.js'));
+const { SHEETS, STANDARD_COLUMNS, LOG_COLUMNS, SCHEMA_VERSION } = require(path.join(ROOT, 'database/schema.src.js'));
 const roles = JSON.parse(fs.readFileSync(path.join(ROOT, 'database/seed/roles.json'), 'utf8'));
 const presets = JSON.parse(fs.readFileSync(path.join(ROOT, 'database/seed/org_presets.json'), 'utf8'));
 
@@ -36,7 +36,7 @@ function parseColumn(spec) {
 function build() {
   const errors = [];
   const names = new Set();
-  const schema = { version: 1, generatedFrom: 'database/schema.src.js', fileKinds: FILE_KINDS, sheets: {} };
+  const schema = { version: SCHEMA_VERSION, generatedFrom: 'database/schema.src.js', fileKinds: FILE_KINDS, sheets: {} };
 
   for (const sheet of SHEETS) {
     if (names.has(sheet.name)) errors.push('Duplicate sheet name: ' + sheet.name);

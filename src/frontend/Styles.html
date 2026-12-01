@@ -14,7 +14,8 @@
   .app-header { background: var(--brand); color: var(--brand-ink); padding: 16px 20px; }
   .org-title { font-size: 20px; font-weight: 600; }
   .org-subtitle { font-size: 14px; opacity: .9; }
-  main { max-width: 480px; margin: 24px auto; padding: 0 16px; }
+  main { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+  .narrow { max-width: 480px; margin-left: auto; margin-right: auto; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
   h2 { margin: 0 0 16px; font-size: 18px; }
   h3 { font-size: 16px; }
@@ -31,5 +32,26 @@
   .muted { color: var(--muted); font-size: 14px; }
   .error { color: var(--error); min-height: 1.2em; }
   .hidden { display: none !important; }
+  .app-header { display: flex; align-items: center; gap: 12px; }
+  .org-logo { height: 44px; width: auto; border-radius: 6px; background: #fff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .notice { background: #eef4fc; border: 1px solid #c9dbf3; padding: 10px 12px; border-radius: 6px; word-break: break-all; }
+  .warn { color: #8a5a00; background: #fff6e0; padding: 8px 10px; border-radius: 6px; }
+  .home-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .home-head h2 { margin-bottom: 2px; }
+  button.small { width: auto; padding: 8px 14px; margin-top: 0; font-size: 14px; }
+  .tabs.wrap { flex-wrap: wrap; margin: 12px 0; }
+  .tabs.wrap .tab { width: auto; padding: 8px 14px; font-size: 14px; }
+  .panel h3 { margin-top: 0; }
+  table.list { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 12px; }
+  table.list th, table.list td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.list th { color: var(--muted); font-weight: 600; }
+  table.list button { width: auto; margin: 2px 4px 2px 0; padding: 6px 10px; font-size: 13px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; margin: 1px 2px; }
+  .chip.ok { background: #e6f4ea; border-color: #b7dfc2; }
+  .chip.bad { background: #fde8e7; border-color: #f3bcb8; }
+  ul.plain { list-style: none; padding: 0; }
+  form + form, form h4 { margin-top: 16px; }
   pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; }
 </style>

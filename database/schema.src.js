@@ -24,6 +24,8 @@
  * A trailing "!" marks the column as required.
  */
 
+const SCHEMA_VERSION = 2;
+
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
 
@@ -42,7 +44,7 @@ const SHEETS = [
     about: 'Organisation registration requests waiting for platform administrator approval',
     columns: ['request_id!', 'preset_id', 'full_name!', 'full_name_te', 'full_name_hi', 'short_name!', 'subject_discipline', 'org_type',
       'logo_file_id', 'contact_name!', 'contact_email!', 'contact_mobile', 'duplicate_matches:json', 'state', 'decided_by',
-      'decided_at:datetime', 'org_id'] },
+      'decided_at:datetime', 'decision_reason', 'org_id'] },
   { file: 'PLATFORM', name: 'PROVISIONING_STEPS', pk: 'step_id', prefix: 'PRV', orgScoped: false,
     about: 'Checklist of automatic setup steps for each new organisation, so a half-finished setup resumes',
     columns: ['step_id!', 'org_id!', 'step_code!', 'state', 'resource_id', 'attempted_at:datetime', 'error'] },
@@ -96,7 +98,7 @@ const SHEETS = [
   { file: 'CORE', name: 'USERS', pk: 'user_id', prefix: 'USR',
     about: 'Staff users of this organisation (administrators, coordinators, teachers, evaluators)',
     columns: ['user_id!', 'org_id!', 'name!', 'email!', 'mobile', 'password_hash', 'salt', 'failed_logins:number',
-      'locked_until:datetime', 'otp_required:boolean', 'last_login_at:datetime'] },
+      'locked_until:datetime', 'otp_required:boolean', 'last_login_at:datetime', 'activation_token_hash', 'activation_expires_at:datetime'] },
   { file: 'CORE', name: 'USER_ROLES', pk: 'assignment_id', prefix: 'URA',
     about: 'Role assignments with scope (one user can hold several)',
     columns: ['assignment_id!', 'org_id!', 'user_id!', 'role_code!', 'exam_id', 'district_id', 'mandal_id', 'school_id',
@@ -349,4 +351,4 @@ const SHEETS = [
       'recommendation', 'decision', 'decided_by', 'decided_at:datetime'] }
 ];
 
-module.exports = { SHEETS, STANDARD_COLUMNS, LOG_COLUMNS };
+module.exports = { SHEETS, STANDARD_COLUMNS, LOG_COLUMNS, SCHEMA_VERSION };

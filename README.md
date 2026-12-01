@@ -11,8 +11,9 @@ The full design is in the Phase 1 architecture document. This repository is buil
 | Phase | Content | State |
 | --- | --- | --- |
 | 1 | Architecture, schema, module interfaces | Approved |
-| 2 | Database and backend core: schema, setup, guarded database layer, login, sessions, permissions, audit, jobs, nightly backup | **This version (v0.2.0)** |
-| 3 | Administration: organisation registration, provisioning, users, geography | Next |
+| 2 | Database and backend core: schema, setup, guarded database layer, login, sessions, permissions, audit, jobs, nightly backup | Approved (v0.2.0) |
+| 3 | Administration: organisation registration (presets + Other), approval, automatic setup, activation links, profile and logo, users and roles, districts/mandals/schools import, exam title rules | **This version (v0.3.0)** |
+| 4 | Registration: teachers, students, guide teachers, phone numbers, bulk import, verification, PIN slips | Next |
 
 ## Layout
 
@@ -32,6 +33,7 @@ tests/
   harness.js              in-memory fakes of the Apps Script services
   unit/                   Jest tests
 deployment/               clasp project files, DEPLOY.md, ROLLBACK.md
+database/samples/         CSV templates (geography import)
 DATABASE_SCHEMA.md        generated field-level dictionary
 SECURITY.md               how access is controlled
 ```

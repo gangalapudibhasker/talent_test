@@ -1,49 +1,96 @@
 <script>
 (function () {
   'use strict';
-  var state = { orgCode: (window.APP_BOOT && window.APP_BOOT.orgCode) || '', token: null, otpChallenge: null, me: null };
+  var boot = window.APP_BOOT || {};
+  var state = { orgCode: boot.orgCode || '', token: null, otpChallenge: null, me: null, presets: [] };
   var TOKEN_KEY = 'tt_session';
 
+  // ------------------------------------------------------------------ helpers
   function $(id) { return document.getElementById(id); }
   function show(id) { $(id).classList.remove('hidden'); }
   function hide(id) { $(id).classList.add('hidden'); }
-
-  try { state.token = sessionStorage.getItem(TOKEN_KEY); } catch (e) { state.token = null; }
-
-  /** Calls the single backend API. Resolves with data, rejects with { code, message }. */
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'text') e.textContent = attrs[k];
+      else if (k === 'class') e.className = attrs[k];
+      else if (k.indexOf('on') === 0) e.addEventListener(k.substring(2), attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
+  function message(text, isError) {
+    var m = $('globalMessage');
+    m.textContent = text;
+    m.classList.toggle('error', !!isError);
+    show('globalMessage');
+    setTimeout(function () { hide('globalMessage'); }, 8000);
+  }
   function call(action, payload) {
     return new Promise(function (resolve, reject) {
       google.script.run
         .withSuccessHandler(function (res) { res && res.ok ? resolve(res.data) : reject(res ? res.error : { code: 'INTERNAL', message: 'No response' }); })
-        .withFailureHandler(function (err) { reject({ code: 'NETWORK', message: 'Could not reach the server. Check your connection and try again.' }); })
+        .withFailureHandler(function () { reject({ code: 'NETWORK', message: 'Could not reach the server. Check your connection and try again.' }); })
         .api(action, payload || {}, state.token);
     });
   }
-
-  function setBusy(form, busy) {
-    var b = form.querySelector('button[type=submit]');
-    if (b) b.disabled = busy;
+  function rid() { return String(Date.now()) + Math.random().toString(16).slice(2); }
+  function busy(form, on) { Array.prototype.forEach.call(form.querySelectorAll('button'), function (b) { b.disabled = on; }); }
+  function readImage(input) {
+    return new Promise(function (resolve, reject) {
+      var f = input.files && input.files[0];
+      if (!f) return resolve(null);
+      if (['image/png', 'image/jpeg'].indexOf(f.type) === -1) return reject({ message: 'Logo must be a PNG or JPG image' });
+      if (f.size > 300 * 1024) return reject({ message: 'Logo must be smaller than 300 KB' });
+      var r = new FileReader();
+      r.onload = function () { resolve({ mimeType: f.type, base64: String(r.result).split(',')[1] }); };
+      r.onerror = function () { reject({ message: 'Could not read the file' }); };
+      r.readAsDataURL(f);
+    });
   }
-
+  function readText(input) {
+    return new Promise(function (resolve, reject) {
+      var f = input.files && input.files[0];
+      if (!f) return reject({ message: 'Choose a CSV file first' });
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result)); };
+      r.onerror = function () { reject({ message: 'Could not read the file' }); };
+      r.readAsText(f, 'UTF-8');
+    });
+  }
   function saveToken(t) {
     state.token = t;
     try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage unavailable */ }
   }
+  try { state.token = sessionStorage.getItem(TOKEN_KEY); } catch (e) { state.token = null; }
 
+  var CARDS = ['orgChooser', 'registerCard', 'activateCard', 'loginCard', 'homeCard'];
+  function only(id) { CARDS.forEach(function (c) { c === id ? show(c) : hide(c); }); }
+
+  // ------------------------------------------------------------------ branding
   function applyBranding(p) {
     $('orgTitle').textContent = p.headerTitle || p.fullName;
     $('orgSubtitle').textContent = [p.fullNameTe, p.fullNameHi].filter(Boolean).join(' · ');
     if (p.primaryColour) document.documentElement.style.setProperty('--brand', p.primaryColour);
     document.title = p.headerTitle || p.fullName;
+    if (p.hasLogo) {
+      call('org.logo', { orgCode: p.orgCode }).then(function (l) {
+        $('orgLogo').src = 'data:' + l.mimeType + ';base64,' + l.base64;
+        $('orgLogo').alt = p.fullName;
+        show('orgLogo');
+      }).catch(function () { hide('orgLogo'); });
+    } else hide('orgLogo');
   }
 
+  // ------------------------------------------------------------------ login
   function showLogin(platformOnly) {
-    hide('orgChooser'); hide('homeCard'); show('loginCard');
+    only('loginCard');
     ['studentForm', 'staffForm', 'platformForm', 'otpForm'].forEach(hide);
     if (platformOnly) { hide('tabStudent'); hide('tabStaff'); show('platformForm'); }
     else { show('tabStudent'); show('tabStaff'); selectTab('student'); }
   }
-
   function selectTab(which) {
     var student = which === 'student';
     $('tabStudent').classList.toggle('active', student);
@@ -53,7 +100,6 @@
     student ? (show('studentForm'), hide('staffForm')) : (hide('studentForm'), show('staffForm'));
     $('loginError').textContent = '';
   }
-
   function onLoggedIn(data) {
     if (data.otpRequired) {
       state.otpChallenge = data.challengeId;
@@ -64,85 +110,392 @@
     saveToken(data.token);
     showHome(data.me);
   }
-
-  function showHome(me) {
-    state.me = me;
-    hide('loginCard'); hide('orgChooser'); show('homeCard');
-    $('homeTitle').textContent = 'Welcome, ' + me.name;
-    $('whoami').textContent = 'Signed in as ' + me.roles.join(', ') + (me.orgCode ? ' · ' + me.orgCode : '');
-    if (me.permissions.indexOf('PLATFORM.HEALTH.VIEW') !== -1) { show('healthBox'); loadHealth(); } else { hide('healthBox'); }
-  }
-
-  function loadHealth() {
-    $('healthOut').textContent = 'Loading…';
-    call('platform.health').then(function (h) { $('healthOut').textContent = JSON.stringify(h, null, 2); })
-      .catch(function (e) { $('healthOut').textContent = e.message; });
-  }
-
-  function fail(e) { $('loginError').textContent = e.message || 'Sign-in failed'; }
-
   function submitter(form, action, payloadFn) {
     $(form).addEventListener('submit', function (ev) {
       ev.preventDefault();
-      setBusy($(form), true);
+      busy($(form), true);
       $('loginError').textContent = '';
-      call(action, payloadFn()).then(onLoggedIn).catch(fail).then(function () { setBusy($(form), false); });
+      call(action, payloadFn()).then(onLoggedIn).catch(function (e) { $('loginError').textContent = e.message; })
+        .then(function () { busy($(form), false); });
     });
   }
-
-  submitter('studentForm', 'auth.loginStudent', function () {
-    return { orgCode: state.orgCode, registrationNumber: $('regNo').value.trim(), pin: $('pin').value };
-  });
-  submitter('staffForm', 'auth.loginStaff', function () {
-    return { orgCode: state.orgCode, email: $('email').value.trim(), password: $('password').value };
-  });
-  submitter('platformForm', 'auth.loginPlatform', function () {
-    return { email: $('pEmail').value.trim(), password: $('pPassword').value };
-  });
-  submitter('otpForm', 'auth.verifyOtp', function () {
-    return { challengeId: state.otpChallenge, code: $('otp').value.trim() };
-  });
-
+  submitter('studentForm', 'auth.loginStudent', function () { return { orgCode: state.orgCode, registrationNumber: $('regNo').value.trim(), pin: $('pin').value }; });
+  submitter('staffForm', 'auth.loginStaff', function () { return { orgCode: state.orgCode, email: $('email').value.trim(), password: $('password').value }; });
+  submitter('platformForm', 'auth.loginPlatform', function () { return { email: $('pEmail').value.trim(), password: $('pPassword').value }; });
+  submitter('otpForm', 'auth.verifyOtp', function () { return { challengeId: state.otpChallenge, code: $('otp').value.trim() }; });
   $('tabStudent').addEventListener('click', function () { selectTab('student'); });
   $('tabStaff').addEventListener('click', function () { selectTab('staff'); });
-  $('healthRefresh').addEventListener('click', loadHealth);
   $('platformLink').addEventListener('click', function (ev) { ev.preventDefault(); showLogin(true); });
+
+  // ------------------------------------------------------------------ registration
+  function fillPresets() {
+    return call('org.presets').then(function (list) {
+      state.presets = list;
+      var sel = clear($('regPreset'));
+      sel.appendChild(el('option', { value: '', text: '— choose —' }));
+      list.forEach(function (p) { sel.appendChild(el('option', { value: p.presetId, text: p.isOther ? 'Other – Enter Organization Name' : p.displayName })); });
+    });
+  }
+  $('regPreset').addEventListener('change', function () {
+    var p = state.presets.filter(function (x) { return x.presetId === $('regPreset').value; })[0];
+    if (!p) return;
+    $('regFullName').value = p.isOther ? '' : p.displayName;
+    $('regShortName').value = p.isOther ? '' : (p.suggestedShortName || '');
+    $('regSubject').value = p.isOther ? '' : (p.subject || '');
+    $('regNameTe').value = p.displayNameTe || '';
+    $('regNameHi').value = p.displayNameHi || '';
+    $('regType').value = p.orgType || 'OTHER';
+    if (p.isOther) $('regFullName').focus();
+  });
+  $('registerLink').addEventListener('click', function (ev) {
+    ev.preventDefault();
+    fillPresets().then(function () { only('registerCard'); show('registerForm'); hide('registerDone'); }).catch(function (e) { message(e.message, true); });
+  });
+  $('registerCancel').addEventListener('click', function () { start(); });
+  $('registerAgain').addEventListener('click', function () { start(); });
+  $('registerForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = $('registerForm');
+    busy(f, true);
+    $('registerError').textContent = '';
+    readImage($('regLogo')).then(function (logo) {
+      return call('org.requestRegistration', {
+        preset_id: $('regPreset').value, full_name: $('regFullName').value.trim(), short_name: $('regShortName').value.trim().toUpperCase(),
+        full_name_te: $('regNameTe').value.trim(), full_name_hi: $('regNameHi').value.trim(), subject_discipline: $('regSubject').value.trim(),
+        org_type: $('regType').value, contact_name: $('regContactName').value.trim(), contact_email: $('regContactEmail').value.trim(),
+        contact_mobile: $('regContactMobile').value.trim(), logo: logo
+      });
+    }).then(function (res) {
+      hide('registerForm'); show('registerDone');
+      res.possibleDuplicates ? show('registerDup') : hide('registerDup');
+    }).catch(function (e) { $('registerError').textContent = e.message; }).then(function () { busy(f, false); });
+  });
+
+  // ------------------------------------------------------------------ activation
+  $('activateForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = $('activateForm');
+    $('activateError').textContent = '';
+    if ($('actPassword').value !== $('actPassword2').value) { $('activateError').textContent = 'The two passwords do not match'; return; }
+    busy(f, true);
+    call('auth.activate', { orgCode: state.orgCode, token: boot.activateToken, password: $('actPassword').value })
+      .then(function (res) {
+        boot.activateToken = '';
+        try { history.replaceState(null, '', location.pathname + '?org=' + encodeURIComponent(state.orgCode)); } catch (e) { /* not allowed in frame */ }
+        showLogin(false); selectTab('staff');
+        $('email').value = res.email;
+        message('Password saved. Sign in with your email and new password.');
+      })
+      .catch(function (e) { $('activateError').textContent = e.message; })
+      .then(function () { busy(f, false); });
+  });
+
+  // ------------------------------------------------------------------ home and tabs
+  var PANELS = [
+    { id: 'panelRequests', label: 'Requests', perm: 'PLATFORM.ORG.MANAGE', load: loadRequests },
+    { id: 'panelOrgs', label: 'Organisations', perm: 'PLATFORM.ORG.MANAGE', load: loadOrgs },
+    { id: 'panelPresets', label: 'Choices', perm: 'PLATFORM.PRESET.MANAGE', load: loadPresets },
+    { id: 'panelGeo', label: 'Geography', perm: 'PLATFORM.GEO.MANAGE', load: loadGeoCounts },
+    { id: 'panelHealth', label: 'Health', perm: 'PLATFORM.HEALTH.VIEW', load: loadHealth },
+    { id: 'panelProfile', label: 'Profile', perm: 'ORG.SETTINGS.MANAGE', load: loadProfile },
+    { id: 'panelUsers', label: 'Users', perm: 'USER.MANAGE', load: loadUsers },
+    { id: 'panelAccount', label: 'My account', perm: 'AUTH.SELF', load: function () {} }
+  ];
+  function can(p) { return state.me && state.me.permissions.indexOf(p) !== -1; }
+  function showHome(me) {
+    state.me = me;
+    only('homeCard');
+    $('homeTitle').textContent = 'Welcome, ' + me.name;
+    $('whoami').textContent = me.roles.join(', ') + (me.orgCode ? ' · ' + me.orgCode : '');
+    var nav = clear($('homeTabs'));
+    var first = null;
+    PANELS.forEach(function (p) {
+      hide(p.id);
+      if (!can(p.perm)) return;
+      var b = el('button', { type: 'button', class: 'tab', role: 'tab', text: p.label, onclick: function () { openPanel(p); } });
+      p.button = b;
+      nav.appendChild(b);
+      if (!first) first = p;
+    });
+    if (first) openPanel(first);
+  }
+  function openPanel(p) {
+    PANELS.forEach(function (x) { hide(x.id); if (x.button) x.button.classList.remove('active'); });
+    show(p.id);
+    p.button.classList.add('active');
+    p.load();
+  }
+  $('logoutBtn').addEventListener('click', function () {
+    call('auth.logout', { clientRequestId: rid() }).catch(function () {}).then(function () { saveToken(null); start(); });
+  });
+  $('changeForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    call('auth.changeSecret', { current: $('curSecret').value, next: $('newSecret').value, clientRequestId: rid() })
+      .then(function () { $('changeForm').reset(); message('Changed.'); }).catch(function (e) { message(e.message, true); });
+  });
+
+  function table(headers, rows) {
+    var t = el('table', { class: 'list' });
+    t.appendChild(el('thead', {}, [el('tr', {}, headers.map(function (h) { return el('th', { text: h }); }))]));
+    var body = el('tbody');
+    rows.forEach(function (cells) {
+      body.appendChild(el('tr', {}, cells.map(function (c) { return el('td', {}, [c === null || c === undefined ? '' : (typeof c === 'string' || typeof c === 'number' ? String(c) : c)]); })));
+    });
+    t.appendChild(body);
+    return t;
+  }
+  function linkBox(container, activation) {
+    clear(container);
+    container.appendChild(el('p', { text: activation.emailSent ? 'An activation email was sent. You can also share this link privately:' :
+      'The email could not be sent (' + (activation.emailProblem || 'unknown') + '). Share this link privately, for example on WhatsApp:' }));
+    container.appendChild(el('code', { text: activation.link }));
+    container.appendChild(el('p', { class: 'muted', text: 'The link works once and expires in ' + activation.expiresInHours + ' hours.' }));
+    show(container.id);
+  }
+
+  // ------------------------------------------------------------------ platform: requests
+  function loadRequests() {
+    var box = clear($('requestsList'));
+    box.appendChild(el('p', { class: 'muted', text: 'Loading…' }));
+    call('platform.requests.list', { state: 'SUBMITTED' }).then(function (list) {
+      clear(box);
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'No requests waiting.' })); return; }
+      list.forEach(function (r) {
+        var result = el('div', { class: 'notice hidden', id: 'res-' + r.request_id });
+        var reason = el('input', { placeholder: 'Reason for rejecting', maxlength: '300' });
+        var card = el('div', { class: 'card' }, [
+          el('strong', { text: r.full_name + ' (' + r.short_name + ')' }),
+          el('p', { class: 'muted', text: [r.subject_discipline, r.org_type, 'Contact: ' + r.contact_name + ', ' + r.contact_email + (r.contact_mobile ? ', ' + r.contact_mobile : '')].filter(Boolean).join(' · ') }),
+          r.duplicate_matches && r.duplicate_matches.length ? el('p', { class: 'warn', text: 'Looks similar to: ' + r.duplicate_matches.map(function (d) { return d.name + ' (' + d.code + ', ' + d.kind.toLowerCase() + ')'; }).join('; ') }) : null,
+          el('button', { type: 'button', class: 'small', text: 'Approve and set up', onclick: function (ev) {
+            ev.target.disabled = true;
+            call('platform.requests.approve', { requestId: r.request_id, clientRequestId: rid() }).then(function (res) {
+              linkBox(result, res.activation);
+              message(r.full_name + ' is set up and active.');
+            }).catch(function (e) { message(e.message, true); ev.target.disabled = false; });
+          } }),
+          reason,
+          el('button', { type: 'button', class: 'small secondary', text: 'Reject', onclick: function () {
+            call('platform.requests.reject', { requestId: r.request_id, reason: reason.value, clientRequestId: rid() })
+              .then(function () { message('Request rejected.'); loadRequests(); }).catch(function (e) { message(e.message, true); });
+          } }),
+          result
+        ]);
+        box.appendChild(card);
+      });
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  // ------------------------------------------------------------------ platform: organisations
+  function loadOrgs() {
+    var box = clear($('orgsList'));
+    call('platform.organizations.list').then(function (list) {
+      box.appendChild(table(['Code', 'Name', 'Subject', 'Status', 'Setup', ''], list.map(function (o) {
+        var done = o.steps.filter(function (s) { return s.state === 'DONE'; }).length;
+        var failed = o.steps.filter(function (s) { return s.state === 'FAILED'; })[0];
+        var setup = el('span', { class: 'chip ' + (done === o.steps.length ? 'ok' : failed ? 'bad' : ''), text: done + '/' + o.steps.length + (failed ? ' · stopped at ' + failed.step : '') });
+        var action = o.status === 'PROVISIONING' ? el('button', { type: 'button', text: 'Resume setup', onclick: function (ev) {
+          ev.target.disabled = true;
+          call('platform.organizations.resume', { orgId: o.orgId, clientRequestId: rid() }).then(function () { message('Setup finished.'); loadOrgs(); })
+            .catch(function (e) { message(e.message, true); ev.target.disabled = false; });
+        } }) : null;
+        return [o.orgCode, o.fullName, o.subject, o.status, setup, action];
+      })));
+    }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  // ------------------------------------------------------------------ platform: presets
+  function loadPresets() {
+    var box = clear($('presetsList'));
+    call('platform.presets.list').then(function (list) {
+      box.appendChild(table(['Order', 'Name', 'Short', 'Subject', 'Shown', ''], list.map(function (p) {
+        return [p.sortOrder, p.isOther ? p.displayName + ' (Other option)' : p.displayName, p.suggestedShortName, p.subject, p.active ? 'Yes' : 'No',
+          el('button', { type: 'button', text: 'Edit', onclick: function () {
+            $('presetFormTitle').textContent = 'Edit choice';
+            $('presetId').value = p.presetId; $('presetVersion').value = p.rowVersion;
+            $('presetName').value = p.displayName; $('presetShort').value = p.suggestedShortName || '';
+            $('presetSubject').value = p.subject || ''; $('presetOrder').value = p.sortOrder || '';
+            $('presetType').value = p.orgType || 'OTHER'; $('presetActive').checked = p.active;
+          } })];
+      })));
+    }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  $('presetReset').addEventListener('click', function () { $('presetForm').reset(); $('presetId').value = ''; $('presetFormTitle').textContent = 'Add a choice'; });
+  $('presetForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    call('platform.presets.upsert', {
+      preset_id: $('presetId').value || undefined, row_version: $('presetVersion').value ? Number($('presetVersion').value) : undefined,
+      display_name: $('presetName').value.trim(), suggested_short_name: $('presetShort').value.trim(), subject_discipline: $('presetSubject').value.trim(),
+      sort_order: Number($('presetOrder').value) || 99, org_type: $('presetType').value, active: $('presetActive').checked, clientRequestId: rid()
+    }).then(function () { message('Saved.'); $('presetReset').click(); loadPresets(); }).catch(function (e) { message(e.message, true); });
+  });
+
+  // ------------------------------------------------------------------ platform: geography and health
+  function loadGeoCounts() {
+    call('platform.geo.counts').then(function (c) { $('geoCounts').textContent = c.districts + ' districts · ' + c.mandals + ' mandals · ' + c.schools + ' schools'; })
+      .catch(function (e) { $('geoCounts').textContent = e.message; });
+  }
+  $('geoImport').addEventListener('click', function (ev) {
+    ev.target.disabled = true;
+    readText($('geoFile')).then(function (csv) { return call('platform.geo.import', { csv: csv, clientRequestId: rid() }); })
+      .then(function (r) {
+        $('geoReport').textContent = 'Added: ' + r.districtsAdded + ' districts, ' + r.mandalsAdded + ' mandals, ' + r.schoolsAdded + ' schools. Updated: ' + r.updated + '.' +
+          (r.errors.length ? '\nRows with problems:\n' + r.errors.map(function (e) { return '  line ' + e.line + ': ' + e.message; }).join('\n') : '');
+        show('geoReport');
+        loadGeoCounts();
+      }).catch(function (e) { message(e.message, true); }).then(function () { ev.target.disabled = false; });
+  });
+  function loadHealth() {
+    $('healthOut').textContent = 'Loading…';
+    call('platform.health').then(function (h) { $('healthOut').textContent = JSON.stringify(h, null, 2); }).catch(function (e) { $('healthOut').textContent = e.message; });
+  }
+  $('healthRefresh').addEventListener('click', loadHealth);
+  $('backupNow').addEventListener('click', function (ev) {
+    ev.target.disabled = true;
+    call('platform.backup.runNow', { clientRequestId: rid() }).then(function (r) { message('Backup ' + r.outcome.toLowerCase() + ': ' + r.processed + ' files copied.'); loadHealth(); })
+      .catch(function (e) { message(e.message, true); }).then(function () { ev.target.disabled = false; });
+  });
+
+  // ------------------------------------------------------------------ organisation: profile
+  var profileVersion = null;
+  var PROFILE_FIELDS = { profFullName: 'full_name', profSubject: 'subject_discipline', profNameTe: 'full_name_te', profNameHi: 'full_name_hi',
+    profHeader: 'header_template', profSender: 'sender_name', profReply: 'reply_to', profFooter: 'footer_text', profPrimary: 'primary_colour', profSecondary: 'secondary_colour' };
+  function loadProfile() {
+    call('org.profile.get').then(function (p) {
+      profileVersion = p.rowVersion;
+      $('profShort').textContent = p.shortName;
+      Object.keys(PROFILE_FIELDS).forEach(function (id) { $(id).value = p[PROFILE_FIELDS[id]] || ($(id).type === 'color' ? '#1f5fbf' : ''); });
+    }).catch(function (e) { message(e.message, true); });
+  }
+  $('profileForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var patch = {};
+    Object.keys(PROFILE_FIELDS).forEach(function (id) { patch[PROFILE_FIELDS[id]] = $(id).value.trim(); });
+    call('org.profile.update', { patch: patch, rowVersion: profileVersion, clientRequestId: rid() })
+      .then(function (p) { profileVersion = p.rowVersion; message('Profile saved.'); return call('org.publicProfile', { orgCode: state.me.orgCode }); })
+      .then(applyBranding).catch(function (e) { message(e.message, true); });
+  });
+  $('profLogoUpload').addEventListener('click', function () {
+    readImage($('profLogo')).then(function (logo) {
+      if (!logo) throw { message: 'Choose an image first' };
+      return call('org.logo.upload', { logo: logo, clientRequestId: rid() });
+    }).then(function () { message('Logo saved.'); return call('org.publicProfile', { orgCode: state.me.orgCode }); })
+      .then(applyBranding).catch(function (e) { message(e.message, true); });
+  });
+  $('titlePreview').addEventListener('click', function () {
+    var out = clear($('titleOut'));
+    call('titles.preview', { academicYear: $('titleYear').value.trim() }).then(function (t) {
+      [t.en, t.te, t.hi].filter(Boolean).forEach(function (x) { out.appendChild(el('li', { text: x })); });
+    }).catch(function (e) { out.appendChild(el('li', { class: 'error', text: e.message })); });
+  });
+
+  // ------------------------------------------------------------------ organisation: users
+  var ROLE_LABELS = { ORG_ADMIN: 'Organisation administrator', DISTRICT_ADMIN: 'District administrator', MANDAL_COORDINATOR: 'Mandal coordinator',
+    SCHOOL_COORDINATOR: 'School coordinator', GUIDE_TEACHER: 'Guide teacher', EVALUATOR: 'Evaluator' };
+  var ROLE_SCOPE = { ORG_ADMIN: null, DISTRICT_ADMIN: 'district', MANDAL_COORDINATOR: 'mandal', SCHOOL_COORDINATOR: 'school', GUIDE_TEACHER: 'school', EVALUATOR: null };
+  var ASSIGNABLE = {
+    ORG_ADMIN: ['ORG_ADMIN', 'DISTRICT_ADMIN', 'MANDAL_COORDINATOR', 'SCHOOL_COORDINATOR', 'GUIDE_TEACHER', 'EVALUATOR'],
+    DISTRICT_ADMIN: ['MANDAL_COORDINATOR', 'SCHOOL_COORDINATOR', 'GUIDE_TEACHER', 'EVALUATOR']
+  };
+  var geoNames = {};
+
+  function loadUsers() {
+    var box = clear($('usersList'));
+    hide('userLinkBox');
+    var roleSel = clear($('userRole'));
+    var allowed = {};
+    state.me.roles.forEach(function (r) { (ASSIGNABLE[r] || []).forEach(function (c) { allowed[c] = true; }); });
+    Object.keys(allowed).forEach(function (c) { roleSel.appendChild(el('option', { value: c, text: ROLE_LABELS[c] })); });
+    onRoleChange();
+    call('users.list').then(function (list) {
+      box.appendChild(table(['Name', 'Email / mobile', 'Roles', 'Status', ''], list.map(function (u) {
+        var roles = el('div', {}, u.roles.map(function (r) {
+          var where = [r.districtId, r.mandalId, r.schoolId].filter(Boolean).map(function (id) { return geoNames[id] || id; }).pop();
+          return el('span', { class: 'chip' }, [ROLE_LABELS[r.roleCode] + (where ? ' · ' + where : ''), ' ',
+            el('a', { href: '#', 'aria-label': 'Remove role', text: '×', onclick: function (ev) {
+              ev.preventDefault();
+              if (!confirmAction('Remove the role ' + ROLE_LABELS[r.roleCode] + ' from ' + u.name + '?')) return;
+              call('users.revokeRole', { assignmentId: r.assignmentId, clientRequestId: rid() }).then(loadUsers).catch(function (e) { message(e.message, true); });
+            } })]);
+        }));
+        var status = u.status === 'ACTIVE' ? (u.activationPending ? 'Waiting for activation' : 'Active') : 'Inactive';
+        var actions = el('div', {}, [
+          el('button', { type: 'button', class: 'secondary', text: 'Send new link', onclick: function () {
+            call('users.sendReset', { userId: u.userId, clientRequestId: rid() }).then(function (r) { linkBox($('userLinkBox'), r.activation); }).catch(function (e) { message(e.message, true); });
+          } }),
+          el('button', { type: 'button', class: 'secondary', text: u.status === 'ACTIVE' ? 'Deactivate' : 'Activate', onclick: function () {
+            call('users.setActive', { userId: u.userId, active: u.status !== 'ACTIVE', clientRequestId: rid() }).then(loadUsers).catch(function (e) { message(e.message, true); });
+          } })
+        ]);
+        return [u.name, u.email + (u.mobile ? ' · ' + u.mobile : ''), roles, status, actions];
+      })));
+    }).catch(function (e) { box.appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+  function confirmAction(text) { return window.confirm(text); }
+
+  function fillSelect(sel, items, placeholder) {
+    clear(sel);
+    sel.appendChild(el('option', { value: '', text: placeholder }));
+    items.forEach(function (i) { geoNames[i.id] = i.name; sel.appendChild(el('option', { value: i.id, text: i.name })); });
+  }
+  function onRoleChange() {
+    var scope = ROLE_SCOPE[$('userRole').value];
+    ['wrapDistrict', 'wrapMandal', 'wrapSchool'].forEach(hide);
+    if (!scope) return;
+    show('wrapDistrict');
+    if (scope === 'mandal' || scope === 'school') show('wrapMandal');
+    if (scope === 'school') show('wrapSchool');
+    call('geo.districts').then(function (d) { fillSelect($('userDistrict'), d, 'Choose district'); }).catch(function (e) { message(e.message, true); });
+  }
+  $('userRole').addEventListener('change', onRoleChange);
+  $('userDistrict').addEventListener('change', function () {
+    fillSelect($('userSchool'), [], 'Choose school');
+    if (!$('userDistrict').value) return fillSelect($('userMandal'), [], 'Choose mandal');
+    call('geo.mandals', { districtId: $('userDistrict').value }).then(function (m) { fillSelect($('userMandal'), m, 'Choose mandal'); });
+  });
+  $('userMandal').addEventListener('change', function () {
+    if (!$('userMandal').value) return fillSelect($('userSchool'), [], 'Choose school');
+    call('geo.schools', { mandalId: $('userMandal').value }).then(function (s) { fillSelect($('userSchool'), s, 'Choose school'); });
+  });
+  $('userForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = $('userForm');
+    var scope = ROLE_SCOPE[$('userRole').value];
+    var assignment = { role_code: $('userRole').value };
+    if (scope === 'district') assignment.district_id = $('userDistrict').value;
+    if (scope === 'mandal') assignment.mandal_id = $('userMandal').value;
+    if (scope === 'school') assignment.school_id = $('userSchool').value;
+    busy(f, true);
+    call('users.create', { name: $('userName').value.trim(), email: $('userEmail').value.trim(), mobile: $('userMobile').value.trim(), assignment: assignment, clientRequestId: rid() })
+      .then(function (r) { f.reset(); loadUsers(); linkBox($('userLinkBox'), r.activation); })
+      .catch(function (e) { message(e.message, true); }).then(function () { busy(f, false); });
+  });
+
+  // ------------------------------------------------------------------ start
   $('orgContinue').addEventListener('click', function () {
     state.orgCode = $('orgSelect').value;
     if (!state.orgCode) return;
-    call('org.publicProfile', { orgCode: state.orgCode }).then(function (p) { applyBranding(p); showLogin(false); }).catch(fail);
-  });
-  $('logoutBtn').addEventListener('click', function () {
-    call('auth.logout', { clientRequestId: String(Date.now()) }).catch(function () {}).then(function () {
-      saveToken(null);
-      state.orgCode ? showLogin(false) : boot();
-    });
+    call('org.publicProfile', { orgCode: state.orgCode }).then(function (p) { applyBranding(p); showLogin(false); }).catch(function (e) { message(e.message, true); });
   });
 
-  function boot() {
+  function start() {
     if (state.token) {
-      call('auth.me').then(showHome).catch(function () { saveToken(null); boot(); });
+      call('auth.me').then(showHome).catch(function () { saveToken(null); start(); });
       return;
     }
+    if (boot.register) { boot.register = false; $('registerLink').click(); return; }
     if (state.orgCode) {
       call('org.publicProfile', { orgCode: state.orgCode })
-        .then(function (p) { applyBranding(p); showLogin(false); })
-        .catch(function () { state.orgCode = ''; boot(); });
+        .then(function (p) { applyBranding(p); boot.activateToken ? only('activateCard') : showLogin(false); })
+        .catch(function () { state.orgCode = ''; start(); });
       return;
     }
     call('org.listActive').then(function (list) {
-      var sel = $('orgSelect');
-      sel.innerHTML = '';
-      list.forEach(function (o) {
-        var opt = document.createElement('option');
-        opt.value = o.orgCode;
-        opt.textContent = o.fullName;
-        sel.appendChild(opt);
-      });
-      hide('loginCard'); hide('homeCard'); show('orgChooser');
-    }).catch(function () { hide('loginCard'); show('orgChooser'); });
+      var sel = clear($('orgSelect'));
+      list.forEach(function (o) { sel.appendChild(el('option', { value: o.orgCode, text: o.fullName })); });
+      only('orgChooser');
+    }).catch(function () { only('orgChooser'); });
   }
-
-  boot();
+  start();
 })();
 </script>

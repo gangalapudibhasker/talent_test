@@ -110,6 +110,7 @@ Primary key: `request_id` (prefix `ORQ`)
 | state | string |  |
 | decided_by | string |  |
 | decided_at | datetime |  |
+| decision_reason | string |  |
 | org_id | string |  |
 | created_at | datetime |  |
 | created_by | string |  |
@@ -455,6 +456,8 @@ Primary key: `user_id` (prefix `USR`) · organisation-scoped
 | locked_until | datetime |  |
 | otp_required | boolean |  |
 | last_login_at | datetime |  |
+| activation_token_hash | string |  |
+| activation_expires_at | datetime |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |

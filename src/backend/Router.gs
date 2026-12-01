@@ -24,6 +24,20 @@ var Router = (function () {
     if (String(v).length > (max || 200)) throw new AppError('VALIDATION_FAILED', field + ' is too long');
   }
 
+  function logo(l) {
+    if (l === undefined || l === null || l === '') return;
+    if (typeof l !== 'object' || typeof l.base64 !== 'string' || typeof l.mimeType !== 'string') {
+      throw new AppError('VALIDATION_FAILED', 'logo must have base64 and mimeType');
+    }
+    if (l.base64.length > Math.ceil(Config.get('LOGO_MAX_BYTES') * 4 / 3) + 8) throw new AppError('VALIDATION_FAILED', 'Logo must be smaller than 300 KB');
+  }
+
+  function assignment(a) {
+    if (!a || typeof a !== 'object') throw new AppError('VALIDATION_FAILED', 'assignment is required');
+    str(a, 'role_code', true, 30);
+    ['district_id', 'mandal_id', 'school_id', 'exam_id'].forEach(function (f) { str(a, f, false, 20); });
+  }
+
   var ACTIONS = {
     'system.ping': {
       public: true,
@@ -75,9 +89,172 @@ var Router = (function () {
       permission: 'PLATFORM.HEALTH.VIEW',
       handler: function () { return Health.summary(); }
     },
+    // ---------------------------------------------------------------- organisation registration (public)
+    'org.presets': {
+      public: true,
+      handler: function () { return Organizations.presets(false); }
+    },
+    'org.requestRegistration': {
+      public: true, loginKey: function (p) { return 'reg:' + p.contact_email; },
+      validate: function (p) {
+        ['full_name', 'full_name_te', 'full_name_hi', 'subject_discipline', 'contact_name', 'contact_email'].forEach(function (f) { str(p, f, false, 150); });
+        str(p, 'short_name', false, 10); str(p, 'contact_mobile', false, 20); str(p, 'preset_id', false, 20); str(p, 'org_type', false, 30);
+        logo(p.logo);
+      },
+      handler: function (ctx) { return Organizations.requestRegistration(ctx.payload); }
+    },
+    'org.logo': {
+      public: true,
+      validate: function (p) { str(p, 'orgCode', true, 10); },
+      handler: function (ctx) { return Organizations.publicLogo(ctx.payload.orgCode); }
+    },
+    'auth.activate': {
+      public: true, loginKey: function (p) { return 'act:' + p.orgCode; },
+      validate: function (p) { str(p, 'orgCode', true, 10); str(p, 'token', true, 128); str(p, 'password', true, 200); },
+      handler: function (ctx) { return Users.activate(ctx.payload.orgCode, ctx.payload.token, ctx.payload.password); }
+    },
+
+    // ---------------------------------------------------------------- platform administration
     'platform.organizations.list': {
       permission: 'PLATFORM.ORG.MANAGE',
-      handler: function () { return Organizations.listActive(); }
+      handler: function () { return Organizations.listAll(); }
+    },
+    'platform.organizations.resume': {
+      permission: 'PLATFORM.ORG.MANAGE', write: true,
+      validate: function (p) { str(p, 'orgId', true, 20); },
+      handler: function (ctx) {
+        var req = Db.platform().table('ORG_REGISTRATION_REQUESTS').findOne({ org_id: ctx.payload.orgId });
+        var result = Provisioning.provision(null, {
+          orgId: ctx.payload.orgId, actor: ctx.session.userId, logoSourceFileId: req ? req.logo_file_id : '',
+          adminContact: req ? { name: req.contact_name, email: req.contact_email, mobile: req.contact_mobile } : null
+        });
+        if (req && req.state === 'SUBMITTED') {
+          Db.platform().table('ORG_REGISTRATION_REQUESTS').update(req.request_id, { state: 'APPROVED', decided_by: ctx.session.userId, decided_at: Utils.nowIso() }, ctx.session.userId);
+        }
+        return { steps: result.steps, activation: result.activation };
+      }
+    },
+    'platform.requests.list': {
+      permission: 'PLATFORM.ORG.MANAGE',
+      validate: function (p) { str(p, 'state', false, 20); },
+      handler: function (ctx) { return Organizations.listRequests(ctx.payload.state || null); }
+    },
+    'platform.requests.approve': {
+      permission: 'PLATFORM.ORG.MANAGE', write: true,
+      validate: function (p) { str(p, 'requestId', true, 20); str(p, 'short_name', false, 10); },
+      handler: function (ctx) {
+        try {
+          return Organizations.approve(ctx.session, ctx.payload.requestId, { short_name: ctx.payload.short_name });
+        } catch (e) {
+          // Record which organisation was created, so the platform administrator can resume it.
+          if (e instanceof AppError && e.code === 'PROVISIONING_FAILED' && e.detail && e.detail.orgId) {
+            Db.platform().table('ORG_REGISTRATION_REQUESTS').update(ctx.payload.requestId, { org_id: e.detail.orgId }, ctx.session.userId);
+          }
+          throw e;
+        }
+      }
+    },
+    'platform.requests.reject': {
+      permission: 'PLATFORM.ORG.MANAGE', write: true,
+      validate: function (p) { str(p, 'requestId', true, 20); str(p, 'reason', true, 500); },
+      handler: function (ctx) { return Organizations.reject(ctx.session, ctx.payload.requestId, ctx.payload.reason); }
+    },
+    'platform.presets.list': {
+      permission: 'PLATFORM.PRESET.MANAGE',
+      handler: function () { return Organizations.presets(true); }
+    },
+    'platform.presets.upsert': {
+      permission: 'PLATFORM.PRESET.MANAGE', write: true,
+      validate: function (p) {
+        ['display_name', 'display_name_te', 'display_name_hi', 'subject_discipline'].forEach(function (f) { str(p, f, false, 150); });
+        str(p, 'suggested_short_name', false, 10); str(p, 'org_type', false, 30); str(p, 'preset_id', false, 20);
+      },
+      handler: function (ctx) { return Organizations.upsertPreset(ctx.session, ctx.payload); }
+    },
+    'platform.geo.import': {
+      permission: 'PLATFORM.GEO.MANAGE', write: true,
+      validate: function (p) {
+        if (typeof p.csv !== 'string' || !p.csv.trim()) throw new AppError('VALIDATION_FAILED', 'csv text is required');
+        if (p.csv.length > 3 * 1024 * 1024) throw new AppError('VALIDATION_FAILED', 'The file is larger than 3 MB; split it');
+      },
+      handler: function (ctx) { return Geography.importCsv(ctx.session, ctx.payload.csv); }
+    },
+    'platform.geo.counts': {
+      permission: 'PLATFORM.GEO.MANAGE',
+      handler: function () { return Geography.counts(); }
+    },
+
+    // ---------------------------------------------------------------- organisation profile and users
+    'org.profile.get': {
+      permission: 'AUTH.SELF',
+      handler: function (ctx) {
+        if (!ctx.session.orgId) throw new AppError('PERMISSION_DENIED', 'No organisation in this session');
+        return Organizations.profile(ctx.session.orgId);
+      }
+    },
+    'org.profile.update': {
+      permission: 'ORG.SETTINGS.MANAGE', write: true,
+      validate: function (p) {
+        if (!p.patch || typeof p.patch !== 'object') throw new AppError('VALIDATION_FAILED', 'patch is required');
+        Object.keys(p.patch).forEach(function (k) { str(p.patch, k, false, 200); });
+      },
+      handler: function (ctx) { return Organizations.updateProfile(ctx.session, ctx.payload.patch, ctx.payload.rowVersion); }
+    },
+    'org.logo.upload': {
+      permission: 'ORG.SETTINGS.MANAGE', write: true,
+      validate: function (p) { if (!p.logo) throw new AppError('VALIDATION_FAILED', 'logo is required'); logo(p.logo); },
+      handler: function (ctx) { return Organizations.uploadLogo(ctx.session, ctx.payload.logo); }
+    },
+    'users.list': {
+      permission: 'USER.MANAGE',
+      handler: function (ctx) { return Users.list(ctx.session); }
+    },
+    'users.create': {
+      permission: 'USER.MANAGE', write: true,
+      validate: function (p) { str(p, 'name', true, 100); str(p, 'email', true, 200); str(p, 'mobile', false, 20); assignment(p.assignment); },
+      handler: function (ctx) { return Users.create(ctx.session, ctx.payload); }
+    },
+    'users.assignRole': {
+      permission: 'ROLE.ASSIGN', write: true,
+      validate: function (p) { str(p, 'userId', true, 20); assignment(p.assignment); },
+      handler: function (ctx) { return Users.assignRole(ctx.session, ctx.payload.userId, ctx.payload.assignment); }
+    },
+    'users.revokeRole': {
+      permission: 'ROLE.ASSIGN', write: true,
+      validate: function (p) { str(p, 'assignmentId', true, 20); },
+      handler: function (ctx) { return Users.revokeRole(ctx.session, ctx.payload.assignmentId); }
+    },
+    'users.setActive': {
+      permission: 'USER.MANAGE', write: true,
+      validate: function (p) { str(p, 'userId', true, 20); if (typeof p.active !== 'boolean') throw new AppError('VALIDATION_FAILED', 'active must be true or false'); },
+      handler: function (ctx) { return Users.setActive(ctx.session, ctx.payload.userId, ctx.payload.active); }
+    },
+    'users.sendReset': {
+      permission: 'USER.MANAGE', write: true,
+      validate: function (p) { str(p, 'userId', true, 20); },
+      handler: function (ctx) { return Users.sendReset(ctx.session, ctx.payload.userId); }
+    },
+    'geo.districts': {
+      permission: 'AUTH.SELF',
+      handler: function () { return Geography.districts(); }
+    },
+    'geo.mandals': {
+      permission: 'AUTH.SELF',
+      validate: function (p) { str(p, 'districtId', true, 20); },
+      handler: function (ctx) { return Geography.mandals(ctx.payload.districtId); }
+    },
+    'geo.schools': {
+      permission: 'AUTH.SELF',
+      validate: function (p) { str(p, 'mandalId', true, 20); },
+      handler: function (ctx) { return Geography.schools(ctx.payload.mandalId); }
+    },
+    'titles.preview': {
+      permission: 'EXAM.MANAGE',
+      validate: function (p) { str(p, 'academicYear', true, 12); },
+      handler: function (ctx) {
+        var org = Db.platform().table('ORGANIZATIONS').get(ctx.session.orgId);
+        return Titles.generate(org, ctx.payload.academicYear);
+      }
     },
     'platform.backup.runNow': {
       permission: 'PLATFORM.BACKUP.RUN', write: true,
