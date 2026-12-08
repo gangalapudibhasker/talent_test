@@ -301,7 +301,7 @@ const SHEETS = [
     columns: ['selection_id!', 'org_id!', 'exam_id!', 'student_id!', 'award_category', 'rank:number', 'approved_by',
       'approved_at:datetime'] },
   { file: 'EXAM', name: 'RESULT_HOLDS', pk: 'hold_id', prefix: 'HLD',
-    about: 'Results withheld after suspected fraud, with two-person approval and decision history',
+    about: 'Results withheld after suspected fraud: approved by one authorised administrator, with reasons and decision history',
     columns: ['hold_id!', 'org_id!', 'exam_id!', 'stage_id', 'attempt_id!', 'student_id!', 'reason_category', 'integrity_flag_ids',
       'evidence_file_ids', 'remarks', 'proposed_by', 'proposed_at:datetime', 'approved_by', 'approved_at:datetime', 'state',
       'notified_at:datetime', 'review_period_days:number', 'explanation_file_ids', 'committee_recommendation', 'decided_by',

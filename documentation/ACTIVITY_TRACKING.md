@@ -69,7 +69,7 @@ Reviewers (examination committee, district and organisation administrators) add 
 a recommendation (clear, verify further, withhold the result) and, optionally, a PDF or image. Deciders
 (district and organisation administrators) may also record a decision (cleared, verify further, result to be
 withheld). Entries are never edited; the list is the history. A decision to withhold is carried out by the
-results module (Phase 8) with its own two-person approval.
+results module (Phase 8); one authorised administrator's approval is enough.
 
 ## Expected time against actual time
 

@@ -6147,7 +6147,7 @@ var SCHEMA = {
    "prefix": "HLD",
    "log": false,
    "orgScoped": true,
-   "about": "Results withheld after suspected fraud, with two-person approval and decision history",
+   "about": "Results withheld after suspected fraud: approved by one authorised administrator, with reasons and decision history",
    "columns": [
     {
      "name": "hold_id",

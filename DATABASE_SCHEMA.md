@@ -1727,7 +1727,7 @@ Primary key: `selection_id` (prefix `SEL`) · organisation-scoped
 
 ### RESULT_HOLDS
 
-Results withheld after suspected fraud, with two-person approval and decision history
+Results withheld after suspected fraud: approved by one authorised administrator, with reasons and decision history
 
 Primary key: `hold_id` (prefix `HLD`) · organisation-scoped
 

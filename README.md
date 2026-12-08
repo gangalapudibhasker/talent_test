@@ -17,7 +17,7 @@ The full design is in the Phase 1 architecture document. This repository is buil
 | 5 | Question bank (typed, numeric and image questions, expected time, safe HTML, maths preview), two-person answer keys, paper upload (PDF/DOCX/DOC/JPG/PNG, Word converted to PDF, versions, protected viewer), PDF cutter with automatic question detection, paper readiness check | Approved (v0.5.0) |
 | 6 | Examination engine: talent and mock tests with their own Drive folder and files, sittings with a paper per class, registration and preparation, live control (new entry ON/OFF separate from running sessions, pause with time given back, close, district switches, extra time, submit remaining), one question per screen with colour palette, server clock, answers kept in the browser and saved in batches, mock score and answers after submit, Chrome-only option, activity events recorded. Sized for about 500 students at once (see deployment/LOAD.md) | Approved (v0.6.0) |
 | 7 | Activity tracking: processing of exam-page events into per-question screen time, answer changes, moves, browser and network events; indicators for review (rule set R1, including same-school comparisons); individual activity report with charts, timeline, print and CSV; integrity dashboard; committee entries with documents; expected vs actual time with suggestions for the question bank. See documentation/ACTIVITY_TRACKING.md | **This version (v0.7.0)** |
-| 8 | Evaluation and ranking: results, ranks, tie-breaks, withheld results with two-person approval | Next |
+| 8 | Evaluation and ranking: results, ranks, tie-breaks, withheld results (one administrator's approval is enough) | Next |
 
 ## Layout
 
