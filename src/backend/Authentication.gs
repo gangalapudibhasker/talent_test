@@ -39,8 +39,15 @@ var Auth = (function () {
     table.update(pkValue, patch, 'auth');
   }
 
-  function recordSuccess(table, pkValue) {
-    table.update(pkValue, { failed_logins: 0, locked_until: '', last_login_at: Utils.nowIso() }, 'auth');
+  function recordSuccess(table, pkValue, located) {
+    var patch = { failed_logins: 0, locked_until: '', last_login_at: Utils.nowIso() };
+    if (located && located.__row) {
+      // Student logins: hundreds arrive when an exam opens, so the student's own row is written directly
+      // (no script lock, no whole-sheet read). The row is checked to still hold this student first.
+      table.writeAt(located.__row, [Object.assign({}, located, patch)], [pkValue], 'auth');
+      return;
+    }
+    table.update(pkValue, patch, 'auth');
   }
 
   function verifySecret(secret, row, hashField) {
@@ -104,7 +111,7 @@ var Auth = (function () {
     var db = Db.forOrg(org.org_id);
     var creds = db.table('STUDENT_CREDENTIALS');
     var regNo = String(registrationNumber || '').trim().toUpperCase();
-    var row = creds.findOne(function (c) { return String(c.registration_number).toUpperCase() === regNo; });
+    var row = creds.findWithRow(function (c) { return String(c.registration_number).toUpperCase() === regNo; })[0] || null;
     if (!row) throw new AppError('AUTH_FAILED', GENERIC);
     checkLock(row);
     if (!verifySecret(pin, row, 'pin_hash')) {
@@ -113,7 +120,7 @@ var Auth = (function () {
     }
     var student = db.table('STUDENTS').get(row.student_id);
     if (!student || student.status !== 'ACTIVE') throw new AppError('AUTH_FAILED', GENERIC);
-    recordSuccess(creds, row.student_id);
+    recordSuccess(creds, row.student_id, row);
     var roles = [{ role_code: 'STUDENT', district_id: student.district_id, mandal_id: student.mandal_id, school_id: student.school_id }];
     return issue({
       userType: 'STUDENT', userId: student.student_id, orgId: org.org_id, orgCode: org.org_code, name: student.name,

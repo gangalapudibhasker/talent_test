@@ -69,6 +69,35 @@ var Router = (function () {
     bigText(m.instructions_html, 20000);
   }
 
+  function examInput(e) {
+    if (!e || typeof e !== 'object') throw new AppError('VALIDATION_FAILED', 'Examination details are required');
+    ['exam_kind', 'academic_year', 'security_level'].forEach(function (f) { str(e, f, false, 20); });
+    ['subject', 'title_custom', 'title_te'].forEach(function (f) { str(e, f, false, 200); });
+    if (e.classes !== undefined && !Array.isArray(e.classes) && typeof e.classes !== 'string') throw new AppError('VALIDATION_FAILED', 'classes must be a list');
+    bigText(e.instructions_html, 20000);
+  }
+
+  function sittingInput(x) {
+    if (!x || typeof x !== 'object') throw new AppError('VALIDATION_FAILED', 'Sitting details are required');
+    str(x, 'title', false, 120); str(x, 'late_start_rule', false, 20);
+  }
+
+  function savePayload(p) {
+    str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'sessionKey', true, 64);
+    if (typeof p.seq !== 'number' || p.seq < 0 || p.seq > 1e9) throw new AppError('VALIDATION_FAILED', 'seq must be a number');
+    if (p.answers !== undefined) {
+      if (!p.answers || typeof p.answers !== 'object' || Array.isArray(p.answers)) throw new AppError('VALIDATION_FAILED', 'answers must be an object');
+      var keys = Object.keys(p.answers);
+      if (keys.length > 500) throw new AppError('VALIDATION_FAILED', 'Too many answers');
+      keys.forEach(function (k) {
+        var a = p.answers[k];
+        if (!/^\d{1,3}$/.test(k) || !a || typeof a !== 'object') throw new AppError('VALIDATION_FAILED', 'Invalid answer');
+        str(a, 'v', false, 20);
+      });
+    }
+    if (p.events !== undefined && (!Array.isArray(p.events) || p.events.length > 2000)) throw new AppError('VALIDATION_FAILED', 'Too many events');
+  }
+
   function paperFile(f) {
     if (!f || typeof f !== 'object' || typeof f.base64 !== 'string' || typeof f.mimeType !== 'string') throw new AppError('VALIDATION_FAILED', 'Choose a file to upload');
     if (f.base64.length > Math.ceil(10 * 1024 * 1024 * 4 / 3) + 8) throw new AppError('VALIDATION_FAILED', 'The file must be smaller than 10 MB');
@@ -437,6 +466,127 @@ var Router = (function () {
       permission: 'PAPER.MANAGE',
       validate: function (p) { str(p, 'paperId', true, 20); },
       handler: function (ctx) { return Papers.readiness(ctx.session, ctx.payload.paperId); }
+    },
+    // ------------------------------------------------------------ examinations (Phase 6)
+    'exams.list': {
+      permission: 'EXAM.CONTROL',
+      handler: function (ctx) { return Exams.list(ctx.session); }
+    },
+    'exams.get': {
+      permission: 'EXAM.CONTROL',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) {
+        return { exam: Exams.get(ctx.session, ctx.payload.examId), sittings: Sittings.list(ctx.session, ctx.payload.examId) };
+      }
+    },
+    'exams.create': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { examInput(p.exam); },
+      handler: function (ctx) { return Exams.create(ctx.session, ctx.payload.exam); }
+    },
+    'exams.update': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); examInput(p.exam); },
+      handler: function (ctx) { return Exams.update(ctx.session, ctx.payload.examId, ctx.payload.exam, ctx.payload.rowVersion); }
+    },
+    'exams.publish': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Exams.publish(ctx.session, ctx.payload.examId); }
+    },
+    'sittings.create': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); sittingInput(p.sitting); },
+      handler: function (ctx) { return Sittings.create(ctx.session, ctx.payload.examId, ctx.payload.sitting); }
+    },
+    'sittings.update': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'stageId', true, 20); sittingInput(p.sitting); },
+      handler: function (ctx) { return Sittings.update(ctx.session, ctx.payload.stageId, ctx.payload.sitting, ctx.payload.rowVersion); }
+    },
+    'sittings.setPaper': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'stageId', true, 20); str(p, 'class', true, 2); str(p, 'paperId', true, 20); },
+      handler: function (ctx) { return Sittings.setPaper(ctx.session, ctx.payload.stageId, ctx.payload.class, ctx.payload.paperId); }
+    },
+    'sittings.register': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'stageId', true, 20); str(p, 'schoolId', false, 20); str(p, 'districtId', false, 20);
+        if (p.classes !== undefined && (!Array.isArray(p.classes) || p.classes.length > 12)) throw new AppError('VALIDATION_FAILED', 'classes must be a list');
+      },
+      handler: function (ctx) {
+        var p = ctx.payload;
+        return SittingRegistration.addEligible(ctx.session, p.stageId, { classes: p.classes, schoolId: p.schoolId, districtId: p.districtId });
+      }
+    },
+    'sittings.summary': {
+      permission: 'EXAM.CONTROL',
+      validate: function (p) { str(p, 'stageId', true, 20); },
+      handler: function (ctx) { return SittingRegistration.summary(ctx.session, ctx.payload.stageId); }
+    },
+    'sittings.prepare': {
+      permission: 'EXAM.MANAGE', write: true,
+      validate: function (p) { str(p, 'stageId', true, 20); },
+      handler: function (ctx) { return SittingRegistration.prepare(ctx.session, ctx.payload.stageId); }
+    },
+    'control.state': {
+      permission: 'EXAM.CONTROL',
+      validate: function (p) { str(p, 'stageId', true, 20); },
+      handler: function (ctx) { return ExamControl.state(ctx.session, ctx.payload.stageId); }
+    },
+    'control.change': {
+      permission: 'EXAM.CONTROL', write: true,
+      validate: function (p) {
+        str(p, 'stageId', true, 20); str(p, 'districtId', false, 20); str(p, 'entry', false, 4); str(p, 'session', false, 10);
+        str(p, 'latestFinishAt', false, 40); str(p, 'reason', false, 300);
+      },
+      handler: function (ctx) { return ExamControl.change(ctx.session, ctx.payload.stageId, ctx.payload); }
+    },
+    'control.attempts': {
+      permission: 'EXAM.CONTROL',
+      validate: function (p) { str(p, 'stageId', true, 20); str(p, 'districtId', false, 20); str(p, 'state', false, 20); str(p, 'text', false, 60); },
+      handler: function (ctx) { return ExamControl.attempts(ctx.session, ctx.payload.stageId, ctx.payload); }
+    },
+    'control.extend': {
+      permission: 'EXAM.CONTROL', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'reason', true, 300); },
+      handler: function (ctx) { var p = ctx.payload; return ExamControl.extend(ctx.session, p.examId, p.attemptId, p.minutes, p.reason); }
+    },
+    'control.finalize': {
+      permission: 'EXAM.CONTROL', write: true,
+      validate: function (p) { str(p, 'stageId', true, 20); str(p, 'districtId', false, 20); },
+      handler: function (ctx) { return ExamEngine.finalizeBatch(ctx.session, ctx.payload.stageId, ctx.payload.districtId); }
+    },
+    // ------------------------------------------------------------ the student's test
+    'exam.myTests': {
+      permission: 'EXAM.TAKE',
+      handler: function (ctx) { return ExamEngine.myTests(ctx.session); }
+    },
+    'exam.start': {
+      permission: 'EXAM.TAKE', write: true,
+      validate: function (p) {
+        str(p, 'stageId', true, 20);
+        if (p.client && typeof p.client !== 'object') throw new AppError('VALIDATION_FAILED', 'client must be an object');
+        if (p.client) { str(p.client, 'browser', false, 80); str(p.client, 'uaHash', false, 64); }
+      },
+      handler: function (ctx) { return ExamEngine.start(ctx.session, ctx.payload.stageId, ctx.payload.client); }
+    },
+    'exam.paper': {
+      permission: 'EXAM.TAKE',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'sessionKey', true, 64); },
+      handler: function (ctx) { var p = ctx.payload; return ExamEngine.paper(ctx.session, p.examId, p.attemptId, p.sessionKey); }
+    },
+    // Saves are not audited one by one (hundreds a minute); the answer history and activity files record them.
+    'exam.save': {
+      permission: 'EXAM.TAKE',
+      validate: function (p) { savePayload(p); },
+      handler: function (ctx) { var p = ctx.payload; return ExamEngine.save(ctx.session, p.examId, p.attemptId, p); }
+    },
+    'exam.submit': {
+      permission: 'EXAM.TAKE', write: true,
+      validate: function (p) { savePayload(p); },
+      handler: function (ctx) { var p = ctx.payload; return ExamEngine.submit(ctx.session, p.examId, p.attemptId, p); }
     },
     'titles.preview': {
       permission: 'EXAM.MANAGE',

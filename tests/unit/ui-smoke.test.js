@@ -13,9 +13,11 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
+  html = html.replace("<?!= include('frontend/Exams') ?>", '');
+  html = html.replace("<?!= include('frontend/Exam') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -115,7 +117,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -147,7 +149,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['My account']);
+    expect(tabs).toEqual(['My tests', 'My account']);
   });
 
   test('an organisation administrator registers a student through the form and a PIN slip prints', async () => {
@@ -230,5 +232,91 @@ describe('Screens, end to end in a simulated browser', () => {
     w.document.getElementById('keyConfirm').click();
     await settle(12);
     expect(w.document.getElementById('keyState').textContent).toBe('Key confirmed');
+  });
+
+  test('live control and the exam screen: entry ON, a student answers with the palette, submits, and sees the mock score', async () => {
+    const backend = bootPlatform();
+    const { ctx } = backend;
+    const PDFB64 = Buffer.from('%PDF-1.4\n%%EOF').toString('base64');
+    const admin = ctx.api('auth.loginStaff', { orgCode: 'ALPHA', email: backend.orgs.ALPHA.admin.email, password: backend.orgs.ALPHA.admin.password }).data.token;
+    const c = ctx.api('users.create', { name: 'Second', email: 'second@example.invalid', assignment: { role_code: 'ORG_ADMIN' } }, admin);
+    ctx.api('auth.activate', { orgCode: 'ALPHA', token: /activate=([0-9a-f]+)/.exec(c.data.activation.link)[1], password: 'second-passphrase' });
+    const second = ctx.api('auth.loginStaff', { orgCode: 'ALPHA', email: 'second@example.invalid', password: 'second-passphrase' }).data.token;
+    const ids = ['A', 'C'].map((k, i) => {
+      const q = ctx.api('questions.create', { question: { question_type: 'MCQ_SINGLE', class: '8', difficulty: 'EASY', marks: 1, expected_time_sec: 60,
+        stem_html: 'Question number ' + (i + 1), options: ['p', 'q', 'r', 's'].map(x => ({ option_html: x })), key: { correct_option_labels: [k] } } }, admin).data;
+      ctx.api('keys.confirm', { questionId: q.questionId }, second);
+      return q.questionId;
+    });
+    const paper = ctx.api('papers.upload', { meta: { title: 'Practice paper', delivery_mode: 'ONLINE_ITEMS', class: '8', total_questions: 2, max_marks: 2, duration_min: 20 },
+      file: { fileName: 'p.pdf', mimeType: 'application/pdf', base64: PDFB64 } }, admin).data;
+    ctx.api('papers.setQuestions', { paperId: paper.paperId, items: ids.map(id => ({ question_id: id })) }, admin);
+    ctx.Db.forOrg(backend.orgs.ALPHA.org.org_id).table('STUDENTS').update(backend.orgs.ALPHA.student.id, { eligibility_status: 'VERIFIED' }, 'test');
+    ctx.Db.reset();
+    const exam = ctx.api('exams.create', { exam: { exam_kind: 'MOCK', academic_year: '2031-32', classes: ['8'] } }, admin).data;
+    const st = ctx.api('sittings.create', { examId: exam.examId, sitting: { title: 'Practice', duration_min: 20 } }, admin).data;
+    ctx.api('sittings.setPaper', { stageId: st.stageId, class: '8', paperId: paper.paperId }, admin);
+    ctx.api('exams.publish', { examId: exam.examId }, admin);
+    ctx.api('sittings.register', { stageId: st.stageId }, admin);
+    ctx.api('sittings.prepare', { stageId: st.stageId }, admin);
+
+    // the administrator switches entry ON from the live control screen
+    let w = openPage(backend, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', backend.orgs.ALPHA.admin.email); type(w, 'password', backend.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    const byText = (sel, text) => Array.from(w.document.querySelectorAll(sel)).find(b => b.textContent === text);
+    byText('#homeTabs button', 'Examinations').click();
+    await settle();
+    byText('#panelExams button', 'Open').click();
+    await settle(12);
+    expect(w.document.getElementById('panelExams').textContent).toContain('1 students registered');
+    byText('#panelExams button', 'Live control').click();
+    await settle(12);
+    expect(w.document.getElementById('panelExams').textContent).toContain('New entry OFF');
+    byText('#panelExams button', 'Entry ON').click();
+    await settle(12);
+    expect(w.document.getElementById('panelExams').textContent).toContain('New entry ON');
+    expect(w.document.getElementById('panelExams').textContent).toContain('Sessions RUNNING');
+
+    // the student writes the test
+    w = openPage(backend, { orgCode: 'ALPHA' });
+    await settle();
+    type(w, 'regNo', backend.orgs.ALPHA.student.regNo); type(w, 'pin', backend.orgs.ALPHA.student.pin);
+    submit(w, 'studentForm');
+    await settle(12);
+    const panel = w.document.getElementById('panelTests');
+    expect(panel.textContent).toContain('Open now');
+    Array.from(panel.querySelectorAll('button')).find(b => b.textContent === 'Start the test').click();
+    await settle();
+    const agree = w.document.getElementById('examAgree');
+    agree.checked = true; agree.dispatchEvent(new w.Event('change'));
+    Array.from(panel.querySelectorAll('button')).find(b => b.textContent === 'Begin').click();
+    await settle(16);
+    expect(visible(w, 'examScreen')).toBe(true);
+    expect(w.document.getElementById('examQ').textContent).toContain('Question number 1');
+    const pal = () => Array.from(w.document.querySelectorAll('#examPalette button')).map(b => b.className.replace(/\s+/g, ' ').trim());
+    expect(pal()).toEqual(['pal seen current', 'pal unseen']);
+    w.document.querySelectorAll('#examAnswer .exam-opt')[0].click();       // A for question 1
+    expect(pal()[0]).toBe('pal answered current');
+    w.document.getElementById('examNext').click();
+    expect(w.document.getElementById('examQ').textContent).toContain('Question number 2');
+    w.document.getElementById('examReview').click();
+    expect(pal()).toEqual(['pal answered', 'pal review current']);
+    w.document.querySelectorAll('#examAnswer .exam-opt')[1].click();       // B for question 2 (wrong)
+    expect(pal()[1]).toBe('pal review answered-dot current');
+    expect(w.document.getElementById('examCounts').textContent).toBe('Answered 2 · Not answered 0 · Not seen 0 · Review 1');
+    Array.from(w.document.querySelectorAll('#examSide button')).find(b => b.textContent === 'Submit test').click();
+    await settle(16);
+    expect(w.document.getElementById('examScreen').textContent).toContain('Your test has been submitted');
+    expect(w.document.getElementById('examScreen').textContent).toContain('Score: 1 / 2');
+    expect(w.document.getElementById('examScreen').textContent).toContain('Your answer: B · Correct answer: C');
+    const ex = ctx.Db.forOrg(backend.orgs.ALPHA.org.org_id).exam(exam.examId);
+    const att = ex.table('EXAM_ATTEMPTS').find()[0];
+    expect(ex.table('STUDENT_RESPONSES').find({ attempt_id: att.attempt_id }).map(r => [r.latest_answer, r.marked_for_review])).toEqual([['A', false], ['B', true]]);
+    const events = ex.table('ACTIVITY_EVENTS').find({ attempt_id: att.attempt_id }).flatMap(e => e.payload.map(x => x.t));
+    expect(events).toEqual(expect.arrayContaining(['START', 'Q_ENTER', 'ANSWER', 'NAV', 'REVIEW', 'Q_LEAVE', 'SUBMIT_CLICK']));
   });
 });

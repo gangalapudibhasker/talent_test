@@ -119,3 +119,34 @@ var Utils = (function () {
     clone: function (o) { return JSON.parse(JSON.stringify(o)); }
   };
 })();
+
+/**
+ * Stores long text in CacheService, which allows at most 100 KB per entry, by splitting it into pieces.
+ * A missing piece makes the whole value missing, so readers always fall back to the durable copy.
+ */
+var CacheChunks = (function () {
+  var PIECE = 90000;
+  function cache() { return CacheService.getScriptCache(); }
+  function put(key, text, seconds) {
+    var map = {}, n = Math.ceil(text.length / PIECE) || 1;
+    for (var i = 0; i < n; i++) map[key + ':' + i] = text.substring(i * PIECE, (i + 1) * PIECE);
+    map[key + ':n'] = String(n);
+    cache().putAll(map, seconds);
+  }
+  function get(key) {
+    var n = Number(cache().get(key + ':n'));
+    if (!n) return null;
+    var keys = [];
+    for (var i = 0; i < n; i++) keys.push(key + ':' + i);
+    var got = cache().getAll(keys);
+    var out = '';
+    for (var j = 0; j < n; j++) {
+      if (typeof got[keys[j]] !== 'string') return null;
+      out += got[keys[j]];
+    }
+    return out;
+  }
+  function remove(key) { cache().remove(key + ':n'); }
+  return { put: put, get: get, remove: remove };
+})();
+

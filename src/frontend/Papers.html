@@ -37,6 +37,8 @@
       window.renderMathInElement(node, { delimiters: [{ left: '\\(', right: '\\)', display: false }, { left: '\\[', right: '\\]', display: true }], throwOnError: false });
     }).catch(function () { /* maths stays as text if KaTeX cannot load */ });
   }
+  A.renderMath = renderMath;   // shared with the exam screen
+
   function loadPdfJs() {
     return loadScript(CDN.pdf).then(function () {
       if (window.pdfjsLib.GlobalWorkerOptions.workerSrc) return window.pdfjsLib;

@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -128,18 +128,24 @@ const SHEETS = [
     about: 'Examinations of this organisation (mock tests and talent tests)',
     columns: ['exam_id!', 'org_id!', 'exam_code!', 'series_id', 'exam_kind', 'academic_year', 'title_generated', 'title_custom',
       'title_final', 'title_te', 'title_hi', 'title_locked_at:datetime', 'title_locked_by', 'subject', 'classes', 'mode',
-      'workflow_template_id', 'security_level', 'exam_file_id', 'activity_file_id'] },
+      'workflow_template_id', 'security_level', 'exam_file_id', 'activity_file_id', 'drive_folder_id', 'instructions_html',
+      'show_score_after_submit:boolean', 'published_at:datetime', 'published_by'] },
   { file: 'CORE', name: 'EXAM_DISTRICTS', pk: 'exam_district_id', prefix: 'EXD',
     about: 'Districts activated for an examination',
     columns: ['exam_district_id!', 'org_id!', 'exam_id!', 'district_id!', 'activated_by'] },
   { file: 'CORE', name: 'EXAMINATION_STAGES', pk: 'stage_id', prefix: 'STG',
     about: 'Configurable workflow stages of each examination',
     columns: ['stage_id!', 'org_id!', 'exam_id!', 'stage_type', 'stage_order:number', 'scope_level', 'enabled:boolean',
-      'entry_rule:json', 'exit_rule:json', 'post_actions:json', 'opens_at:datetime', 'closes_at:datetime', 'duration_min:number', 'state'] },
+      'entry_rule:json', 'exit_rule:json', 'post_actions:json', 'opens_at:datetime', 'closes_at:datetime', 'duration_min:number', 'state',
+      'title', 'prepared_at:datetime', 'prepared_count:number', 'closed_at:datetime'] },
+  { file: 'CORE', name: 'STAGE_PAPERS', pk: 'stage_paper_id', prefix: 'SPP',
+    about: 'Which question paper each class sits in a stage, and the frozen copy students receive',
+    columns: ['stage_paper_id!', 'org_id!', 'exam_id!', 'stage_id!', 'class!', 'paper_id!', 'question_count:number',
+      'package_file_id', 'package_checksum', 'frozen_at:datetime'] },
   { file: 'CORE', name: 'EXAM_CONTROLS', pk: 'control_id', prefix: 'CTL',
     about: 'Live ON/OFF switches: new student entry and running sessions, per stage and scope',
     columns: ['control_id!', 'org_id!', 'exam_id!', 'stage_id!', 'scope_level!', 'scope_id', 'entry_state', 'session_state',
-      'late_start_rule', 'latest_finish_at:datetime', 'paused_at:datetime', 'changed_by', 'changed_at:datetime'] },
+      'late_start_rule', 'latest_finish_at:datetime', 'paused_at:datetime', 'changed_by', 'changed_at:datetime', 'pause_log:json'] },
   { file: 'CORE', name: 'EXAM_CONTROL_LOG', pk: 'control_log_id', prefix: 'CLG', log: true,
     about: 'Every switch change with reason and number of affected students',
     columns: ['control_log_id!', 'org_id!', 'control_id!', 'change', 'from_state', 'to_state', 'reason', 'affected_count:number',
@@ -262,7 +268,9 @@ const SHEETS = [
     about: 'One row per student attempt, with the server-side deadline',
     columns: ['attempt_id!', 'org_id!', 'exam_id!', 'stage_id', 'student_id!', 'paper_id', 'district_id', 'mandal_id', 'school_id',
       'started_at:datetime', 'deadline_at:datetime', 'submitted_at:datetime', 'submit_type', 'paused_ms_total:number',
-      'session_count:number', 'shuffle_seed', 'response_block_start:number', 'state'] },
+      'session_count:number', 'shuffle_seed', 'response_block_start:number', 'state', 'class', 'stage_paper_id',
+      'question_count:number', 'answered_count:number', 'last_saved_at:datetime', 'browser', 'result_summary:json',
+      'session_key_hash'] },
   { file: 'EXAM', name: 'STUDENT_RESPONSES', pk: 'response_id',
     about: 'Latest answer per student per question (separate from activity)',
     columns: ['response_id!', 'org_id!', 'attempt_id!', 'student_id!', 'exam_id!', 'stage_id', 'question_id!', 'latest_answer',

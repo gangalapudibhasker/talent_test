@@ -68,7 +68,27 @@
 - The PDF cutter runs in the administrator's browser; PDF.js and KaTeX are loaded from public CDNs (cdnjs, jsDelivr)
   only on administrator screens. The PDF itself never leaves the platform except to the administrator's own browser.
 
+## Phase 6 additions
+- The server owns the clock: a student's deadline is computed on the server from the start time, duration,
+  pauses, extra time and the latest finish time. The browser only displays it.
+- A student can write only their own attempt (checked on every save against the session), and only in their
+  own organisation. Opening the test again gives a new session key (stored as a hash); the older page is refused,
+  so one test cannot run on two devices at once.
+- Answer keys never reach the browser before submission. The frozen paper package contains no key. For mock
+  tests set to show the score, the correct answers and explanations are returned only after submission.
+- Answers are checked against the question (allowed options, one answer for single-choice, numbers only for
+  numeric). A save older than one already received is ignored. Saves arriving after the deadline plus a short
+  grace period are refused and the attempt is submitted.
+- Only the organisation administrator can change switches for everyone or close a sitting; a district
+  administrator can change only their own district. Every change is logged with its reason and the number of
+  students affected. A closed sitting cannot be reopened.
+- Copy, paste and the context menu are blocked on the exam screen, and leaving the page, switching apps,
+  leaving full screen and resizing are recorded. These are deterrents and evidence for review, not proof of
+  malpractice; no student is penalised automatically.
+- "Chrome only" is checked in the browser and reported to the server; it can be bypassed by a determined
+  student and is a deterrent, not a guarantee.
+
 ## Tested
-See `tests/unit/`: 113 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 129 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

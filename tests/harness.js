@@ -89,8 +89,9 @@ function makeServices(options) {
 
   // ---------------------------------------------------------------- Blobs
   function makeBlob(bytes, mime, name) {
-    const b = Array.from(bytes);
-    return { getBytes: () => b.slice(), getContentType: () => mime, getName: () => name || 'blob', setName: (n) => { name = n; } };
+    const b = typeof bytes === 'string' ? Array.from(Buffer.from(bytes, 'utf8')).map(x => (x > 127 ? x - 256 : x)) : Array.from(bytes);
+    return { getBytes: () => b.slice(), getContentType: () => mime, getName: () => name || 'blob', setName: (n) => { name = n; },
+      getDataAsString: () => Buffer.from(b.map(x => (x < 0 ? x + 256 : x))).toString('utf8') };
   }
 
   // ---------------------------------------------------------------- Drive
@@ -162,7 +163,11 @@ function makeServices(options) {
       if ((ttl || 600) > 21600) throw new Error('Cache TTL above 6 hours');
       cacheStore.set(k, { v, exp: clock.now() + (ttl || 600) * 1000 });
     },
-    remove: (k) => cacheStore.delete(k)
+    remove: (k) => cacheStore.delete(k),
+    putAll: (map, ttl) => { Object.keys(map).forEach(k => cache.put(k, map[k], ttl)); },
+    getAll: (keys) => { const out = {}; keys.forEach(k => { const v = cache.get(k); if (v !== null) out[k] = v; }); return out; },
+    removeAll: (keys) => keys.forEach(k => cacheStore.delete(k)),
+    _clear: () => cacheStore.clear()
   };
   const CacheService = { getScriptCache: () => cache };
   const propStore = new Map(Object.entries(options.properties || {}));

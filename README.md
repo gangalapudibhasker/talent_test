@@ -14,8 +14,9 @@ The full design is in the Phase 1 architecture document. This repository is buil
 | 2 | Database and backend core: schema, setup, guarded database layer, login, sessions, permissions, audit, jobs, nightly backup | Approved (v0.2.0) |
 | 3 | Administration: organisation registration (presets + Other), approval, automatic setup, activation links, profile and logo, users and roles, districts/mandals/schools import, exam title rules | Approved (v0.3.0) |
 | 4 | Registration: students with guide teacher and phone numbers, registration numbers, duplicate review, CSV import, verification, corrections, PIN slips | Approved (v0.4.0) |
-| 5 | Question bank (typed, numeric and image questions, expected time, safe HTML, maths preview), two-person answer keys, paper upload (PDF/DOCX/DOC/JPG/PNG, Word converted to PDF, versions, protected viewer), PDF cutter with automatic question detection, paper readiness check | **This version (v0.5.0)** |
-| 6 | Examination engine: exams and stages, live ON/OFF control, one question per screen with palette, server timer, answer saving, mocks | Next |
+| 5 | Question bank (typed, numeric and image questions, expected time, safe HTML, maths preview), two-person answer keys, paper upload (PDF/DOCX/DOC/JPG/PNG, Word converted to PDF, versions, protected viewer), PDF cutter with automatic question detection, paper readiness check | Approved (v0.5.0) |
+| 6 | Examination engine: talent and mock tests with their own Drive folder and files, sittings with a paper per class, registration and preparation, live control (new entry ON/OFF separate from running sessions, pause with time given back, close, district switches, extra time, submit remaining), one question per screen with colour palette, server clock, answers kept in the browser and saved in batches, mock score and answers after submit, Chrome-only option, activity events recorded. Sized for about 500 students at once (see deployment/LOAD.md) | **This version (v0.6.0)** |
+| 7 | Activity tracking: per-question time, answer changes, expected vs actual time, individual activity report, integrity dashboard | Next |
 
 ## Layout
 

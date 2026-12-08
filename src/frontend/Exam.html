@@ -1,0 +1,451 @@
+<script>
+/**
+ * The student's side (Phase 6): "My tests" and the exam screen.
+ *
+ * One question per screen, a question palette on the right (a drawer on phones), a countdown corrected by the
+ * server on every save, and answers kept in this browser at once so that a lost connection loses nothing.
+ * Answers and activity events go to the server every ~30 seconds and on submit (sized for about 500 students
+ * writing at the same time on one Google account).
+ *
+ * Palette colours: green = answered, red = seen but not answered, grey = not seen yet,
+ * purple = marked for review (purple with a green dot = answered and marked).
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, show = A.show, hide = A.hide, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
+  var X = null;   // the running exam
+
+  A.registerPanel({ id: 'panelTests', label: 'My tests', perm: 'EXAM.TAKE', load: loadTests });
+
+  // ------------------------------------------------------------------ browser checks
+  function isChrome() {
+    var brands = navigator.userAgentData && navigator.userAgentData.brands;
+    if (brands && brands.length) return brands.some(function (b) { return b.brand === 'Google Chrome'; });
+    var ua = navigator.userAgent;
+    return (/Chrome\/\d+|CriOS\/\d+/.test(ua)) && !/Edg\/|OPR\/|SamsungBrowser|YaBrowser|UCBrowser|Brave/.test(ua);
+  }
+  function browserName() {
+    var b = navigator.userAgentData && navigator.userAgentData.brands;
+    if (b && b.length) return b.filter(function (x) { return !/Not.?A.?Brand|Chromium/.test(x.brand); }).map(function (x) { return x.brand + ' ' + x.version; }).join(', ').substring(0, 80);
+    return navigator.userAgent.substring(0, 80);
+  }
+  function uaHash() {
+    try {
+      if (!window.crypto || !crypto.subtle) return Promise.resolve('');
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(navigator.userAgent)).then(function (buf) {
+        return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      }).catch(function () { return ''; });
+    } catch (e) { return Promise.resolve(''); }
+  }
+
+  // ------------------------------------------------------------------ my tests
+  var STATE_TEXT = { NOT_OPEN: 'Not open yet', OPEN: 'Open now', IN_PROGRESS: 'Started — you can continue', SUBMITTED: 'Submitted',
+    CLOSED: 'Closed', NOT_PREPARED: 'Paper not ready — tell your teacher' };
+
+  function loadTests() {
+    var p = clear($('panelTests'));
+    p.appendChild(el('h3', { text: 'My tests' }));
+    var box = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
+    p.appendChild(box);
+    p.appendChild(el('button', { type: 'button', class: 'small secondary', text: 'Refresh', onclick: loadTests }));
+    call('exam.myTests').then(function (list) {
+      clear(box);
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'You are not registered for any test yet.' })); return; }
+      list.forEach(function (t) { box.appendChild(testCard(t)); });
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  function testCard(t) {
+    var card = el('div', { class: 'card test-card' }, [
+      el('strong', { text: t.title }), t.titleTe ? el('div', { class: 'te', text: t.titleTe }) : null,
+      el('p', { class: 'muted', text: t.sitting + ' · ' + t.durationMin + ' minutes' + (t.questionCount ? ' · ' + t.questionCount + ' questions' : '') +
+        (t.kind === 'MOCK' ? ' · practice test' : '') }),
+      el('p', { class: 'chip ' + (t.state === 'OPEN' || t.state === 'IN_PROGRESS' ? 'ok' : ''), text: STATE_TEXT[t.state] + (t.paused ? ' (paused)' : '') })
+    ]);
+    if (t.result) card.appendChild(el('p', { text: 'Your score: ' + t.result.score + ' / ' + t.result.maxScore + ' (correct ' + t.result.correct +
+      ', wrong ' + t.result.incorrect + ', not answered ' + t.result.unanswered + ')' }));
+    if (t.state === 'OPEN' || t.state === 'IN_PROGRESS') {
+      card.appendChild(el('button', { type: 'button', text: t.state === 'OPEN' ? 'Start the test' : 'Continue the test', onclick: function () { instructions(t); } }));
+    }
+    return card;
+  }
+
+  function instructions(t) {
+    var p = clear($('panelTests'));
+    p.appendChild(el('h3', { text: t.title }));
+    if (t.securityLevel === 'CHROME_ONLY' && !isChrome()) {
+      p.appendChild(el('p', { class: 'error', text: 'This test opens only in the Google Chrome browser. Copy this page\'s address and open it in Chrome.' }));
+      p.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Back', onclick: loadTests }));
+      return;
+    }
+    var box = el('div', { class: 'preview' });
+    box.innerHTML = t.instructionsHtml || '';
+    if (t.instructionsHtml) p.appendChild(box);
+    p.appendChild(el('ul', {}, [
+      'The test has ' + (t.questionCount || 'several') + ' questions and lasts ' + t.durationMin + ' minutes. The clock runs on the server.',
+      'One question is shown at a time. Use Next and Previous, or tap a number in the question list.',
+      'Your answers are kept on this device at once and sent to the server every half minute. If the internet stops, keep going; nothing is lost.',
+      'Do not close this page or switch to other apps. Leaving the page, switching apps and leaving full screen are recorded.',
+      'When the time ends, your answers are submitted automatically.'
+    ].map(function (x) { return el('li', { text: x }); })));
+    var agree = el('input', { type: 'checkbox', id: 'examAgree' });
+    p.appendChild(el('label', { class: 'inline', for: 'examAgree' }, [agree, ' I have read the instructions and will write the test on my own.']));
+    var go = el('button', { type: 'button', text: t.state === 'OPEN' ? 'Begin' : 'Continue', disabled: 'disabled' });
+    agree.addEventListener('change', function () { go.disabled = !agree.checked; });
+    go.addEventListener('click', function () { go.disabled = true; begin(t).catch(function (e) { message(e.message, true); go.disabled = false; }); });
+    p.appendChild(go);
+    p.appendChild(el('button', { type: 'button', class: 'secondary', text: 'Back', onclick: loadTests }));
+  }
+
+  // ------------------------------------------------------------------ begin
+  function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage full or blocked */ } }
+  function restore(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+
+  function begin(t) {
+    try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); } catch (e) { /* not allowed */ }
+    return uaHash().then(function (h) {
+      return call('exam.start', { stageId: t.stageId, client: { isChrome: isChrome(), browser: browserName(), uaHash: h }, clientRequestId: rid() });
+    }).then(function (s) {
+      return call('exam.paper', { examId: s.examId, attemptId: s.attemptId, sessionKey: s.sessionKey }).then(function (json) { run(t, s, JSON.parse(json)); });
+    });
+  }
+
+  function run(t, s, paper) {
+    var localKey = 'tt-exam:' + s.attemptId;
+    var local = restore(localKey);
+    X = {
+      t: t, s: s, paper: paper, localKey: localKey, current: 1, seq: Math.max(s.saved.seq || 0, local && local.seq || 0),
+      answers: {}, visited: {}, events: [], offsetMs: new Date(s.serverNow).getTime() - Date.now(), deadline: new Date(s.deadline).getTime(),
+      paused: s.paused, saving: false, lastSaved: null, submitted: false, enteredAt: Date.now(), timer: null, saver: null, hiddenAt: null, lastError: ''
+    };
+    Object.keys(s.saved.answers || {}).forEach(function (no) { X.answers[no] = s.saved.answers[no]; X.visited[no] = true; });
+    // Answers kept in this browser that the server has not received yet win over the server copy.
+    if (local && local.seq >= (s.saved.seq || 0) && local.answers) {
+      Object.keys(local.answers).forEach(function (no) { X.answers[no] = local.answers[no]; });
+      (local.visited ? Object.keys(local.visited) : []).forEach(function (no) { X.visited[no] = true; });
+      X.events = (local.events || []).slice(-300);
+      if (local.current) X.current = local.current;
+      X.dirty = true;
+    }
+    if (s.resumed) event('RELOAD', {});
+    event('START', {});
+    drawScreen();
+    go(X.current, 'start');
+    X.timer = setInterval(tick, 1000);
+    var interval = (s.saveIntervalSec || 30) * 1000;
+    // a random first delay spreads the saves of hundreds of students evenly
+    setTimeout(function () { if (!X || X.submitted) return; save(false); X.saver = setInterval(function () { save(false); }, interval); }, Math.random() * interval);
+    watchPage();
+  }
+
+  // ------------------------------------------------------------------ events
+  function event(type, extra) {
+    if (!X) return;
+    var e = Object.assign({ t: type, ts: Date.now() }, extra || {});
+    X.events.push(e);
+    if (X.events.length > 600) X.events.splice(0, X.events.length - 600);
+    keepLocal();
+  }
+  function keepLocal() {
+    if (!X) return;
+    store(X.localKey, { seq: X.seq, answers: X.answers, visited: X.visited, events: X.events, current: X.current });
+  }
+
+  var watching = false;
+  function watchPage() {
+    if (watching) return;
+    watching = true;
+    document.addEventListener('visibilitychange', function () {
+      if (!X || X.submitted) return;
+      if (document.hidden) { X.hiddenAt = Date.now(); event('HIDDEN', { q: X.current }); }
+      else { event('VISIBLE', { q: X.current, d: X.hiddenAt ? Date.now() - X.hiddenAt : 0 }); X.hiddenAt = null; }
+    });
+    window.addEventListener('blur', function () { if (X && !X.submitted) event('BLUR', { q: X.current }); });
+    window.addEventListener('focus', function () { if (X && !X.submitted) event('FOCUS', { q: X.current }); });
+    window.addEventListener('online', function () { if (X && !X.submitted) { event('ONLINE', {}); drawSaveState(); save(false); } });
+    window.addEventListener('offline', function () { if (X && !X.submitted) { event('OFFLINE', {}); drawSaveState(); } });
+    window.addEventListener('resize', function () {
+      if (!X || X.submitted) return;
+      if (window.innerWidth < screen.width * 0.6) event('RESIZE', { v: window.innerWidth + 'x' + window.innerHeight });
+    });
+    document.addEventListener('fullscreenchange', function () {
+      if (!X || X.submitted) return;
+      var fs = !!document.fullscreenElement;
+      event(fs ? 'FS_ENTER' : 'FS_EXIT', { q: X.current });
+      $('examFsNote') && ($('examFsNote').classList.toggle('hidden', fs));
+    });
+    ['copy', 'cut', 'paste'].forEach(function (k) {
+      document.addEventListener(k, function (ev) { if (X && !X.submitted && $('examScreen').contains(ev.target)) { ev.preventDefault(); event('COPY', { m: k }); } });
+    });
+    document.addEventListener('contextmenu', function (ev) { if (X && !X.submitted && $('examScreen').contains(ev.target)) { ev.preventDefault(); event('CONTEXT', {}); } });
+    window.addEventListener('beforeunload', function (ev) { if (X && !X.submitted) { keepLocal(); ev.preventDefault(); ev.returnValue = ''; } });
+  }
+
+  // ------------------------------------------------------------------ screen
+  function drawScreen() {
+    var scr = clear($('examScreen'));
+    scr.appendChild(el('header', { class: 'exam-top' }, [
+      el('div', { class: 'exam-title' }, [el('strong', { text: X.t.title }), el('span', { class: 'muted', text: A.me().name })]),
+      el('div', { id: 'examSaveState', class: 'exam-save', role: 'status', 'aria-live': 'polite' }),
+      el('div', { id: 'examClock', class: 'exam-clock', 'aria-label': 'Time left' }),
+      el('button', { type: 'button', class: 'small secondary exam-palette-toggle', text: 'Questions', onclick: function () { $('examSide').classList.toggle('open'); } })
+    ]));
+    scr.appendChild(el('div', { id: 'examFsNote', class: 'warn hidden' }, ['You left full screen. ',
+      el('button', { type: 'button', class: 'small', text: 'Return to full screen', onclick: function () {
+        try { document.documentElement.requestFullscreen().catch(function () {}); } catch (e) { /* not allowed */ }
+      } })]));
+    scr.appendChild(el('div', { class: 'exam-body' }, [
+      el('main', { class: 'exam-main' }, [el('div', { id: 'examQHead', class: 'exam-qhead' }), el('div', { id: 'examQ', class: 'exam-q' }),
+        el('div', { id: 'examAnswer', class: 'exam-answer' }),
+        el('div', { class: 'exam-nav' }, [
+          el('button', { type: 'button', class: 'secondary', id: 'examPrev', text: '← Previous', onclick: function () { go(X.current - 1, 'prev'); } }),
+          el('button', { type: 'button', class: 'secondary', id: 'examClear', text: 'Clear answer', onclick: clearAnswer }),
+          el('button', { type: 'button', class: 'secondary', id: 'examReview', text: 'Mark for review', onclick: toggleReview }),
+          el('button', { type: 'button', id: 'examNext', text: 'Save & next →', onclick: function () { go(X.current + 1, 'next'); } })])]),
+      el('aside', { id: 'examSide', class: 'exam-side' }, [el('div', { id: 'examCounts', class: 'exam-counts' }), el('div', { id: 'examPalette', class: 'exam-palette' }),
+        el('div', { class: 'exam-legend' }, [legend('answered', 'Answered'), legend('seen', 'Not answered'), legend('unseen', 'Not seen'), legend('review', 'Marked for review')]),
+        el('button', { type: 'button', class: 'danger', text: 'Submit test', onclick: confirmSubmit })])
+    ]));
+    scr.appendChild(el('div', { id: 'examPause', class: 'exam-pause hidden' }, [el('h2', { text: 'The test is paused' }),
+      el('p', { text: 'The administrator has paused the test. Your clock has stopped and your time will be given back. Please wait.' })]));
+    show('examScreen');
+    document.body.classList.add('in-exam');
+    drawSaveState();
+  }
+  function legend(cls, text) { return el('span', {}, [el('i', { class: 'pal ' + cls }), text]); }
+
+  function q(no) { return X.paper.questions[no - 1]; }
+  function answerOf(no) { return X.answers[no] || { v: '', r: false }; }
+
+  function go(no, method) {
+    if (!X || X.paused) return;
+    var count = X.paper.questions.length;
+    if (no < 1 || no > count) return;
+    if (X.current !== no || method === 'start') {
+      if (method !== 'start') { event('Q_LEAVE', { q: X.current, d: Date.now() - X.enteredAt }); event('NAV', { q: X.current, to: no, m: method }); }
+      X.current = no;
+      X.enteredAt = Date.now();
+      X.visited[no] = true;
+      event('Q_ENTER', { q: no });
+    }
+    drawQuestion();
+    drawPalette();
+    $('examSide').classList.remove('open');
+  }
+
+  function drawQuestion() {
+    var item = q(X.current), count = X.paper.questions.length;
+    clear($('examQHead')).appendChild(el('div', {}, [el('strong', { text: 'Question ' + X.current + ' of ' + count }),
+      item.section ? el('span', { class: 'muted', text: ' · ' + item.section }) : null,
+      el('span', { class: 'muted', text: ' · ' + item.marks + ' mark' + (item.marks === 1 ? '' : 's') + (item.negative ? ' (−' + item.negative + ' if wrong)' : '') })]));
+    var box = clear($('examQ'));
+    if (item.image) box.appendChild(el('img', { class: 'exam-img', alt: 'Question ' + X.current, src: 'data:' + item.image.mimeType + ';base64,' + item.image.base64, draggable: 'false' }));
+    if (item.stemHtml) { var stem = el('div', { class: 'exam-stem' }); stem.innerHTML = item.stemHtml; box.appendChild(stem); }
+    var ans = clear($('examAnswer'));
+    var a = answerOf(X.current);
+    if (item.type === 'NUMERIC') {
+      var input = el('input', { type: 'text', inputmode: 'decimal', maxlength: '20', class: 'exam-numeric', 'aria-label': 'Your answer', value: a.v || '' });
+      input.addEventListener('change', function () { setAnswer(input.value.trim()); });
+      ans.appendChild(el('label', { text: 'Type your answer (a number)' }));
+      ans.appendChild(input);
+    } else {
+      var multi = item.type === 'MCQ_MULTI';
+      if (multi) ans.appendChild(el('p', { class: 'muted', text: 'More than one answer may be correct. Choose all that apply.' }));
+      var chosen = (a.v || '').split(',').filter(Boolean);
+      for (var i = 0; i < item.optionsCount; i++) {
+        (function (label, opt) {
+          var on = chosen.indexOf(label) !== -1;
+          var b = el('button', { type: 'button', class: 'exam-opt' + (on ? ' chosen' : ''), 'aria-pressed': String(on) }, [el('span', { class: 'exam-opt-label', text: label })]);
+          if (opt) { var h = el('span', { class: 'exam-opt-text' }); h.innerHTML = opt.html; b.appendChild(h); }
+          b.addEventListener('click', function () {
+            var cur = answerOf(X.current).v.split(',').filter(Boolean);
+            var next;
+            if (multi) next = cur.indexOf(label) === -1 ? cur.concat([label]).sort() : cur.filter(function (x) { return x !== label; });
+            else next = [label];
+            setAnswer(next.join(','));
+            drawQuestion();
+          });
+          ans.appendChild(b);
+        })(LABELS[i], item.options[i]);
+      }
+    }
+    $('examPrev').disabled = X.current === 1;
+    $('examNext').textContent = X.current === count ? 'Save' : 'Save & next →';
+    $('examReview').textContent = a.r ? 'Remove review mark' : 'Mark for review';
+    if (A.renderMath) { A.renderMath($('examQ')); A.renderMath($('examAnswer')); }
+  }
+
+  function setAnswer(v) {
+    var a = answerOf(X.current);
+    if (a.v === v) return;
+    X.answers[X.current] = { v: v, r: a.r };
+    event(v ? 'ANSWER' : 'CLEAR', { q: X.current, v: v });
+    X.dirty = true;
+    keepLocal();
+    drawPalette();
+  }
+  function clearAnswer() { setAnswer(''); drawQuestion(); }
+  function toggleReview() {
+    var a = answerOf(X.current);
+    X.answers[X.current] = { v: a.v, r: !a.r };
+    event('REVIEW', { q: X.current, v: a.r ? 'off' : 'on' });
+    X.dirty = true;
+    keepLocal();
+    drawQuestion(); drawPalette();
+  }
+
+  function palClass(no) {
+    var a = answerOf(no);
+    if (a.r) return 'review' + (a.v ? ' answered-dot' : '');
+    if (a.v) return 'answered';
+    return X.visited[no] ? 'seen' : 'unseen';
+  }
+
+  function drawPalette() {
+    var pal = clear($('examPalette'));
+    var c = { answered: 0, notAnswered: 0, notSeen: 0, review: 0 };
+    X.paper.questions.forEach(function (item) {
+      var a = answerOf(item.no);
+      if (a.v) c.answered++; else if (X.visited[item.no]) c.notAnswered++; else c.notSeen++;
+      if (a.r) c.review++;
+      pal.appendChild(el('button', { type: 'button', class: 'pal ' + palClass(item.no) + (item.no === X.current ? ' current' : ''), text: String(item.no),
+        'aria-label': 'Question ' + item.no, onclick: function () { go(item.no, 'palette'); } }));
+    });
+    clear($('examCounts')).appendChild(el('span', { text: 'Answered ' + c.answered + ' · Not answered ' + c.notAnswered + ' · Not seen ' + c.notSeen +
+      ' · Review ' + c.review }));
+  }
+
+  // ------------------------------------------------------------------ clock and saving
+  function serverNow() { return Date.now() + X.offsetMs; }
+  function tick() {
+    if (!X || X.submitted) return;
+    var left = Math.max(0, X.deadline - serverNow());
+    var m = Math.floor(left / 60000), s = Math.floor(left / 1000) % 60;
+    var clock = $('examClock');
+    clock.textContent = X.paused ? 'Paused' : (m + ':' + ('0' + s).slice(-2));
+    clock.classList.toggle('low', !X.paused && left < 5 * 60000);
+    if (!X.paused && left <= 0) { event('TIME_UP', {}); submit('time'); }
+  }
+
+  function drawSaveState() {
+    var n = $('examSaveState');
+    if (!n || !X) return;
+    if (!navigator.onLine) n.textContent = 'Offline — answers kept on this device';
+    else if (X.saving) n.textContent = 'Saving…';
+    else if (X.lastError) n.textContent = 'Not saved yet — will try again';
+    else if (X.lastSaved) n.textContent = 'Saved ' + new Date(X.lastSaved).toLocaleTimeString();
+    else n.textContent = '';
+  }
+
+  function applyStatus(r) {
+    X.offsetMs = new Date(r.serverNow).getTime() - Date.now();
+    if (r.deadline) X.deadline = new Date(r.deadline).getTime();
+    var wasPaused = X.paused;
+    X.paused = !!r.paused;
+    $('examPause').classList.toggle('hidden', !X.paused);
+    if (X.paused && !wasPaused) event('PAUSE_SEEN', {});
+    if (r.state === 'SUBMITTED') finished(r);
+  }
+
+  /** Sends all answers and pending events. A failed save keeps everything for the next try. */
+  function save(final) {
+    if (!X || X.submitted || (X.saving && !final)) return Promise.resolve();
+    if (!navigator.onLine && !final) { drawSaveState(); return Promise.resolve(); }
+    X.seq++;
+    var sentEvents = X.events.slice(0, 300);
+    var payload = { examId: X.s.examId, attemptId: X.s.attemptId, sessionKey: X.s.sessionKey, seq: X.seq, answers: X.answers, events: sentEvents };
+    X.saving = true; drawSaveState();
+    keepLocal();
+    return call(final ? 'exam.submit' : 'exam.save', final ? Object.assign(payload, { clientRequestId: rid() }) : payload).then(function (r) {
+      X.events.splice(0, sentEvents.length);
+      X.saving = false; X.lastSaved = Date.now(); X.lastError = ''; X.dirty = false;
+      keepLocal();
+      applyStatus(r);
+      drawSaveState();
+      return r;
+    }).catch(function (e) {
+      X.saving = false; X.lastError = e.message;
+      drawSaveState();
+      if (e.code === 'SESSION_REPLACED' || e.code === 'AUTH_REQUIRED') { stopped(e.message); return null; }
+      if (final) throw e;
+      return null;
+    });
+  }
+
+  function confirmSubmit() {
+    var counts = { answered: 0, notAnswered: 0, review: 0 };
+    X.paper.questions.forEach(function (item) { var a = answerOf(item.no); if (a.v) counts.answered++; else counts.notAnswered++; if (a.r) counts.review++; });
+    event('SUBMIT_CLICK', {});
+    if (!A.confirmAction('Submit the test now?\n\nAnswered: ' + counts.answered + '\nNot answered: ' + counts.notAnswered +
+      '\nMarked for review: ' + counts.review + '\n\nYou cannot change your answers after submitting.')) return;
+    submit('student');
+  }
+
+  var submitting = false;
+  function submit(why) {
+    if (submitting || !X || X.submitted) return;
+    submitting = true;
+    event('Q_LEAVE', { q: X.current, d: Date.now() - X.enteredAt });
+    var attempt = function (n) {
+      return save(true).then(function (r) { if (r) finished(r); }).catch(function (e) {
+        if (n < 5) { $('examSaveState').textContent = 'Submitting… (trying again)'; return new Promise(function (ok) { setTimeout(ok, 4000 + Math.random() * 4000); }).then(function () { return attempt(n + 1); }); }
+        submitting = false;
+        message(e.message + ' Your answers are kept on this device; press Submit again when the internet is back.', true);
+      });
+    };
+    attempt(1);
+  }
+
+  function cleanup() {
+    clearInterval(X.timer); clearInterval(X.saver);
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* ignore */ }
+    document.body.classList.remove('in-exam');
+  }
+
+  function stopped(text) {
+    if (!X) return;
+    cleanup();
+    X.submitted = true;
+    var scr = clear($('examScreen'));
+    scr.appendChild(el('div', { class: 'card narrow exam-done' }, [el('h2', { text: 'This page has stopped' }), el('p', { text: text }),
+      el('button', { type: 'button', text: 'Back to my tests', onclick: function () { hide('examScreen'); X = null; loadTests(); } })]));
+  }
+
+  function finished(r) {
+    if (!X || X.submitted) return;
+    cleanup();
+    X.submitted = true;
+    try { localStorage.removeItem(X.localKey); } catch (e) { /* ignore */ }
+    var scr = clear($('examScreen'));
+    var card = el('div', { class: 'card narrow exam-done' }, [el('h2', { text: 'Your test has been submitted' }),
+      el('p', { text: 'Thank you. Your answers are saved.' })]);
+    if (r.result) {
+      card.appendChild(el('p', { class: 'exam-score', text: 'Score: ' + r.result.score + ' / ' + r.result.maxScore }));
+      card.appendChild(el('p', { class: 'muted', text: 'Correct ' + r.result.correct + ' · Wrong ' + r.result.incorrect + ' · Not answered ' + r.result.unanswered }));
+    }
+    card.appendChild(el('button', { type: 'button', text: 'Back to my tests', onclick: function () { hide('examScreen'); X = null; loadTests(); } }));
+    scr.appendChild(card);
+    if (r.review) scr.appendChild(reviewList(r.review));
+    if (A.renderMath) A.renderMath(scr);
+  }
+
+  function reviewList(review) {
+    var box = el('div', { class: 'card exam-review' }, [el('h3', { text: 'Answers' })]);
+    review.forEach(function (it) {
+      var item = q(it.no);
+      var row = el('div', { class: 'exam-review-item ' + (it.correct ? 'ok' : it.yours ? 'bad' : '') }, [
+        el('strong', { text: 'Question ' + it.no + ': ' + (it.correct ? 'correct' : it.yours ? 'wrong' : 'not answered') }),
+        el('p', { text: 'Your answer: ' + (it.yours || '—') + ' · Correct answer: ' + it.key })]);
+      if (item && item.image) row.appendChild(el('img', { class: 'exam-img small', alt: 'Question ' + it.no, src: 'data:' + item.image.mimeType + ';base64,' + item.image.base64 }));
+      if (it.explanationHtml) { var ex = el('div', { class: 'muted' }); ex.innerHTML = it.explanationHtml; row.appendChild(ex); }
+      box.appendChild(row);
+    });
+    return box;
+  }
+
+  // used by tests
+  window.__exam = function () { return X; };
+})();
+</script>

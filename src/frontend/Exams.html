@@ -1,0 +1,337 @@
+<script>
+/**
+ * Administrator screens for examinations (Phase 6): create an exam, add sittings, choose a paper per class,
+ * register and prepare students, publish, and run the sitting live with the ON/OFF controls.
+ * The screen is built here from code so that Index.html only holds an empty panel.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, show = A.show, hide = A.hide, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var KIND = { TALENT: 'Talent test', MOCK: 'Mock test' };
+  var STATE = { DRAFT: 'Draft', PREPARED: 'Prepared', LIVE: 'Live', CLOSED: 'Closed' };
+  var view = { exam: null, liveTimer: null, liveStage: null };
+
+  A.registerPanel({ id: 'panelExams', label: 'Examinations', perm: 'EXAM.CONTROL', load: function () { stopLive(); listExams(); } });
+
+  function root() { return clear($('panelExams')); }
+  function field(label, input, hint) {
+    var id = input.id || ('f' + Math.random().toString(16).slice(2));
+    input.id = id;
+    return el('div', {}, [el('label', { for: id, text: label }), input, hint ? el('p', { class: 'muted', text: hint }) : null]);
+  }
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+
+  // ================================================================== list
+  function listExams() {
+    var r = root();
+    r.appendChild(el('h3', { text: 'Examinations' }));
+    if (A.can('EXAM.MANAGE')) r.appendChild(button('New examination', newExamForm));
+    var box = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
+    r.appendChild(box);
+    call('exams.list').then(function (list) {
+      clear(box);
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'No examinations yet.' })); return; }
+      box.appendChild(A.table(['Code', 'Title', 'Kind', 'Classes', 'Published', ''], list.map(function (e) {
+        return [e.examCode, e.title, KIND[e.kind], e.classes.join(', '), e.published ? 'Yes' : 'Not yet', button('Open', function () { openExam(e.examId); }, 'secondary')];
+      })));
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  function newExamForm() {
+    var r = root();
+    r.appendChild(el('h3', { text: 'New examination' }));
+    var kind = el('select', {}, [el('option', { value: 'TALENT', text: 'Talent test' }), el('option', { value: 'MOCK', text: 'Mock (practice) test' })]);
+    var year = el('input', { placeholder: 'YYYY–YY', maxlength: '9', required: 'required' });
+    var preview = el('p', { class: 'notice', text: 'Enter the academic year to see the title.' });
+    var custom = el('input', { maxlength: '200', placeholder: 'Leave empty to use the title above' });
+    var subject = el('input', { maxlength: '80' });
+    var classes = el('div', { class: 'actions' });
+    for (var c = 1; c <= 12; c++) classes.appendChild(el('label', { class: 'inline' }, [el('input', { type: 'checkbox', value: String(c) }), ' ' + c]));
+    var security = el('select', {}, [el('option', { value: 'STANDARD', text: 'Any modern browser' }), el('option', { value: 'CHROME_ONLY', text: 'Google Chrome only' })]);
+    var showScore = el('input', { type: 'checkbox' });
+    var instructions = el('textarea', { rows: '4', maxlength: '20000', placeholder: 'Shown to students before they begin' });
+    kind.addEventListener('change', function () { showScore.checked = kind.value === 'MOCK'; });
+    year.addEventListener('change', function () {
+      call('titles.preview', { academicYear: year.value }).then(function (t) { preview.textContent = t.en + (t.te ? ' · ' + t.te : ''); })
+        .catch(function (e) { preview.textContent = e.message; });
+    });
+    var form = el('form', { autocomplete: 'off' }, [
+      el('div', { class: 'grid2' }, [field('Kind', kind), field('Academic year', year)]),
+      preview, field('Your own title (optional)', custom), field('Subject (optional)', subject),
+      el('label', { text: 'Classes' }), classes,
+      el('div', { class: 'grid2' }, [field('Browser', security), el('div', {}, [el('label', { class: 'inline' }, [showScore, ' Show the score and answers to students right after they submit'])])]),
+      field('Instructions', instructions),
+      el('button', { type: 'submit', text: 'Create examination' }), button('Cancel', listExams, 'secondary')
+    ]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      A.busy(form, true);
+      call('exams.create', { exam: { exam_kind: kind.value, academic_year: year.value, title_custom: custom.value.trim(), subject: subject.value.trim(),
+        classes: Array.prototype.filter.call(classes.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; }),
+        security_level: security.value, show_score_after_submit: showScore.checked, instructions_html: instructions.value }, clientRequestId: rid() })
+        .then(function (e) { message('Examination ' + e.examCode + ' created.'); openExam(e.examId); })
+        .catch(fail).then(function () { A.busy(form, false); });
+    });
+    r.appendChild(form);
+  }
+
+  // ================================================================== one examination
+  function openExam(examId) {
+    stopLive();
+    var r = root();
+    r.appendChild(el('p', { class: 'muted', text: 'Loading…' }));
+    Promise.all([call('exams.get', { examId: examId }), A.can('PAPER.MANAGE') ? call('papers.list', {}) : Promise.resolve([])]).then(function (res) {
+      view.exam = res[0].exam;
+      drawExam(res[0].exam, res[0].sittings, res[1]);
+    }).catch(fail);
+  }
+
+  function drawExam(exam, sittings, papers) {
+    var r = root();
+    r.appendChild(button('← All examinations', listExams, 'secondary'));
+    r.appendChild(el('h3', { text: exam.title }));
+    r.appendChild(el('p', { class: 'muted', text: exam.examCode + ' · ' + KIND[exam.kind] + ' · classes ' + exam.classes.join(', ') +
+      (exam.securityLevel === 'CHROME_ONLY' ? ' · Chrome only' : '') + (exam.showScoreAfterSubmit ? ' · score shown after submit' : '') }));
+    if (exam.published) r.appendChild(el('p', { class: 'chip ok', text: 'Published · title locked' }));
+    else if (A.can('EXAM.MANAGE')) {
+      r.appendChild(el('p', { class: 'warn', text: 'Not published. Students cannot begin until it is published and entry is switched ON.' }));
+      r.appendChild(button('Publish (locks the title)', function () {
+        if (!A.confirmAction('Publish "' + exam.title + '"? The title cannot change afterwards.')) return;
+        call('exams.publish', { examId: exam.examId, clientRequestId: rid() }).then(function () { message('Published.'); openExam(exam.examId); }).catch(fail);
+      }));
+    }
+
+    r.appendChild(el('h4', { text: 'Sittings' }));
+    if (!sittings.length) r.appendChild(el('p', { class: 'muted', text: 'No sitting yet. A sitting is one session in which students write the test.' }));
+    sittings.forEach(function (st) { r.appendChild(sittingCard(exam, st, papers)); });
+    if (A.can('EXAM.MANAGE')) r.appendChild(sittingForm(exam));
+  }
+
+  function sittingForm(exam) {
+    var title = el('input', { maxlength: '120', value: 'Main sitting' });
+    var dur = el('input', { type: 'number', min: '5', max: '600', value: '60' });
+    var late = el('select', {}, [el('option', { value: 'FULL_TIME', text: 'A late starter gets the full time' }),
+      el('option', { value: 'END_BY_CLOSE', text: 'Everyone ends at the same time' })]);
+    var form = el('form', { class: 'card' }, [el('h4', { text: 'Add a sitting' }),
+      el('div', { class: 'grid2' }, [field('Name', title), field('Duration (minutes)', dur)]), field('Late start', late),
+      el('button', { type: 'submit', class: 'small', text: 'Add sitting' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      call('sittings.create', { examId: exam.examId, sitting: { title: title.value, duration_min: Number(dur.value), late_start_rule: late.value }, clientRequestId: rid() })
+        .then(function () { openExam(exam.examId); }).catch(fail);
+    });
+    return form;
+  }
+
+  function sittingCard(exam, st, papers) {
+    var card = el('div', { class: 'card' });
+    card.appendChild(el('div', { class: 'home-head' }, [
+      el('div', {}, [el('strong', { text: st.title }), el('p', { class: 'muted', text: st.durationMin + ' minutes · ' +
+        (st.lateStartRule === 'END_BY_CLOSE' ? 'everyone ends together' : 'late starters get full time') + ' · ' + (STATE[st.state] || st.state) +
+        (st.preparedCount ? ' · ' + st.preparedCount + ' students prepared' : '') })]),
+      exam.published ? button('Live control', function () { openLive(exam, st); }) : null]));
+
+    // papers per class
+    var rows = exam.classes.map(function (c) {
+      var chosen = st.papers.filter(function (p) { return p.class === c; })[0];
+      var cell = el('span', { text: chosen ? (titleOf(papers, chosen.paperId) || chosen.paperId) + ' (' + chosen.questionCount + ' questions)' : 'No paper yet' });
+      var pick = null;
+      if (A.can('EXAM.MANAGE') && st.state !== 'CLOSED') {
+        var options = papers.filter(function (p) { return String(p.class) === c && p.deliveryMode !== 'PRINT_ONLY'; });
+        pick = el('select', { 'aria-label': 'Paper for class ' + c }, [el('option', { value: '', text: options.length ? 'Choose a paper…' : 'No paper for this class' })]
+          .concat(options.map(function (p) { return el('option', { value: p.paperId, text: p.title + ' (v' + p.version + ')' }); })));
+        pick.addEventListener('change', function () {
+          if (!pick.value) return;
+          call('sittings.setPaper', { stageId: st.stageId, class: c, paperId: pick.value, clientRequestId: rid() })
+            .then(function () { message('Paper chosen for class ' + c + '.'); openExam(exam.examId); }).catch(fail);
+        });
+      }
+      return ['Class ' + c, cell, pick];
+    });
+    card.appendChild(A.table(['Class', 'Paper', ''], rows));
+
+    // registration and preparation
+    var status = el('p', { class: 'muted' });
+    card.appendChild(status);
+    var refresh = function () {
+      call('sittings.summary', { stageId: st.stageId }).then(function (s) {
+        status.textContent = s.registered + ' students registered' + (s.notPrepared ? ' · ' + s.notPrepared + ' not yet prepared' : ' · all prepared') +
+          ' · by class: ' + Object.keys(s.byClass).map(function (k) { return k + ': ' + s.byClass[k]; }).join(', ');
+      }).catch(function (e) { status.textContent = e.message; });
+    };
+    refresh();
+    if (A.can('EXAM.MANAGE') && st.state !== 'CLOSED') {
+      card.appendChild(el('div', { class: 'actions' }, [
+        button('Register verified students', function () {
+          call('sittings.register', { stageId: st.stageId, clientRequestId: rid() }).then(function (x) {
+            message(x.registered + ' registered' + (x.skippedUnverified ? '; ' + x.skippedUnverified + ' not yet verified were left out' : '') + '.');
+            refresh();
+          }).catch(fail);
+        }, 'small secondary'),
+        button('Prepare papers for registered students', function (ev) { prepareAll(exam, st, ev.target, status); })
+      ]));
+    }
+    return card;
+  }
+
+  function titleOf(papers, id) { var p = papers.filter(function (x) { return x.paperId === id; })[0]; return p && p.title; }
+
+  function prepareAll(exam, st, btn, status) {
+    btn.disabled = true;
+    var step = function () {
+      return call('sittings.prepare', { stageId: st.stageId, clientRequestId: rid() }).then(function (r) {
+        status.textContent = 'Prepared ' + r.total + ' students' + (r.remaining ? '; ' + r.remaining + ' to go…' : '. Done.');
+        if (r.remaining) return step();
+      });
+    };
+    step().then(function () { message('Sitting prepared.'); openExam(exam.examId); }).catch(fail).then(function () { btn.disabled = false; });
+  }
+
+  // ================================================================== live control
+  function stopLive() { if (view.liveTimer) clearInterval(view.liveTimer); view.liveTimer = null; view.liveStage = null; }
+
+  function openLive(exam, st) {
+    stopLive();
+    view.liveStage = st.stageId;
+    var r = root();
+    r.appendChild(button('← Back to the examination', function () { openExam(exam.examId); }, 'secondary'));
+    r.appendChild(el('h3', { text: 'Live control · ' + st.title }));
+    r.appendChild(el('p', { class: 'muted', text: exam.title }));
+    var body = el('div', { id: 'liveBody' }, [el('p', { class: 'muted', text: 'Loading…' })]);
+    r.appendChild(body);
+    var load = function () {
+      if (view.liveStage !== st.stageId) return;
+      call('control.state', { stageId: st.stageId }).then(function (s) { drawLive(exam, st, s, body); }).catch(fail);
+    };
+    load();
+    view.liveTimer = setInterval(load, 30000);
+  }
+
+  function stateBadge(c) {
+    if (!c) return el('span');
+    return el('span', {}, [
+      el('span', { class: 'chip ' + (c.entry === 'ON' ? 'ok' : 'bad'), text: 'New entry ' + c.entry }),
+      el('span', { class: 'chip ' + (c.session === 'RUNNING' ? 'ok' : c.session === 'PAUSED' ? '' : 'bad'), text: 'Sessions ' + c.session })
+    ]);
+  }
+
+  function drawLive(exam, st, s, body) {
+    clear(body);
+    var reason = el('input', { maxlength: '300', placeholder: 'Reason (needed to pause or close)' });
+    var change = function (districtId, patch, question) {
+      if (question && !A.confirmAction(question)) return;
+      call('control.change', Object.assign({ stageId: st.stageId, districtId: districtId || undefined, reason: reason.value.trim(), clientRequestId: rid() }, patch))
+        .then(function (x) { message('Changed.'); reason.value = ''; drawLive(exam, st, x, body); }).catch(fail);
+    };
+    var t = s.total;
+    body.appendChild(el('div', { class: 'live-stats' }, [
+      stat('Registered', t.registered), stat('Not started', t.notStarted), stat('Writing now', t.inProgress), stat('Submitted', t.submitted)]));
+
+    var closed = s.org && s.org.session === 'CLOSED';
+    if (s.canChangeAll) {
+      var o = s.org;
+      body.appendChild(el('div', { class: 'card live-switch' }, [
+        el('h4', { text: 'Everyone (all districts)' }), stateBadge(o),
+        closed ? el('p', { class: 'muted', text: 'This sitting is closed.' }) : el('div', { class: 'live-grid' }, [
+          el('div', {}, [el('strong', { text: 'New student entry' }), el('p', { class: 'muted', text: 'Who has not begun may begin' }),
+            el('div', { class: 'actions' }, [
+              button('Entry ON', function () { change(null, { entry: 'ON' }, 'Let students begin now?'); }, o.entry === 'ON' ? 'small' : 'small secondary'),
+              button('Entry OFF', function () { change(null, { entry: 'OFF' }, 'Stop new students from beginning? Students already writing continue.'); }, o.entry === 'OFF' ? 'small' : 'small secondary')])]),
+          el('div', {}, [el('strong', { text: 'Students already writing' }), el('p', { class: 'muted', text: 'Pause stops every clock; time is given back' }),
+            el('div', { class: 'actions' }, [
+              o.session === 'PAUSED' ? button('Continue', function () { change(null, { session: 'RUNNING' }, 'Continue the exam for everyone?'); })
+                : button('Pause', function () { change(null, { session: 'PAUSED' }, 'Pause the exam for everyone?'); }, 'small secondary'),
+              s.canClose ? button('Close sitting', function () {
+                change(null, { session: 'CLOSED' }, 'Close the sitting? This cannot be undone. Students still writing will be submitted with what they saved.');
+              }, 'small danger') : null])])
+        ]),
+        closed ? null : reason
+      ]));
+    } else if (!closed) {
+      body.appendChild(reason);
+    }
+
+    // districts
+    var rows = s.counts.map(function (c) {
+      var own = s.districts[c.districtId];
+      var eff = own || s.org;
+      var acts = closed ? null : el('div', {}, [
+        button(eff.entry === 'ON' ? 'Entry OFF' : 'Entry ON', function () { change(c.districtId, { entry: eff.entry === 'ON' ? 'OFF' : 'ON' }); }, 'small secondary'),
+        button(eff.session === 'PAUSED' ? 'Continue' : 'Pause', function () { change(c.districtId, { session: eff.session === 'PAUSED' ? 'RUNNING' : 'PAUSED' }); }, 'small secondary')]);
+      return [c.districtName, stateBadge(eff), c.registered, c.notPrepared, c.notStarted, c.inProgress, c.submitted, acts];
+    });
+    body.appendChild(el('h4', { text: 'By district' }));
+    body.appendChild(A.table(['District', 'Switches', 'Registered', 'Not prepared', 'Not started', 'Writing', 'Submitted', ''], rows));
+
+    // submit remaining
+    if (t.inProgress) {
+      var fin = button('Submit attempts whose time is over', function (ev) {
+        ev.target.disabled = true;
+        var step = function () {
+          return call('control.finalize', { stageId: st.stageId, clientRequestId: rid() }).then(function (x) {
+            if (x.remaining) return step();
+            message('Done. ' + (x.stillWriting ? x.stillWriting + ' students still have time left.' : 'No one is still writing.'));
+          });
+        };
+        step().catch(fail).then(function () { ev.target.disabled = false; });
+      }, 'small secondary');
+      body.appendChild(el('p', { class: 'muted', text: 'Attempts of students who closed their page without submitting are submitted here, with what they saved, once their time is over.' }));
+      body.appendChild(fin);
+    }
+
+    body.appendChild(studentsBox(exam, st));
+    body.appendChild(el('h4', { text: 'Changes' }));
+    body.appendChild(A.table(['Time', 'Change', 'From → to', 'Reason', 'Students affected'], s.log.map(function (l) {
+      return [new Date(l.at).toLocaleTimeString(), describe(l.change), l.from + ' → ' + l.to, l.reason, l.affected];
+    })));
+    body.appendChild(el('p', { class: 'muted', text: 'Updated ' + new Date(s.serverNow).toLocaleTimeString() + ' · refreshes every 30 seconds' }));
+  }
+
+  function describe(json) {
+    try {
+      var c = JSON.parse(json), out = [];
+      if (c.entry) out.push('entry ' + c.entry);
+      if (c.session) out.push('sessions ' + c.session);
+      if (c.latestFinishAt !== undefined && c.latestFinishAt !== null) out.push('latest finish ' + (c.latestFinishAt ? new Date(c.latestFinishAt).toLocaleTimeString() : 'cleared'));
+      return out.join(', ');
+    } catch (e) { return json; }
+  }
+
+  function stat(label, n) { return el('div', { class: 'stat' }, [el('strong', { text: String(n) }), el('span', { text: label })]); }
+
+  function studentsBox(exam, st) {
+    var box = el('div', {});
+    var text = el('input', { placeholder: 'Name or registration number', maxlength: '60' });
+    var state = el('select', {}, [el('option', { value: '', text: 'Any state' }), el('option', { value: 'NOT_STARTED', text: 'Not started' }),
+      el('option', { value: 'IN_PROGRESS', text: 'Writing' }), el('option', { value: 'SUBMITTED', text: 'Submitted' })]);
+    var list = el('div');
+    var search = function () {
+      call('control.attempts', { stageId: st.stageId, text: text.value.trim(), state: state.value }).then(function (r) {
+        clear(list).appendChild(A.table(['Reg. no.', 'Name', 'Class', 'State', 'Started', 'Answered', 'Devices', ''], r.attempts.map(function (a) {
+          return [a.registrationNumber, a.name, a.class, a.state === 'SUBMITTED' ? 'Submitted (' + a.submitType.toLowerCase().replace(/_/g, ' ') + ')' : a.state === 'IN_PROGRESS' ? 'Writing' : 'Not started',
+            a.startedAt ? new Date(a.startedAt).toLocaleTimeString() : '', a.state === 'SUBMITTED' ? a.answered + ' of ' + a.questions : '', a.sessions,
+            a.state === 'IN_PROGRESS' ? button('Extra time', function () { extraTime(exam, a); }, 'small secondary') : null];
+        })));
+        if (r.total > r.attempts.length) list.appendChild(el('p', { class: 'muted', text: 'Showing ' + r.attempts.length + ' of ' + r.total + '. Narrow the search.' }));
+      }).catch(fail);
+    };
+    var form = el('form', { class: 'actions' }, [text, state, el('button', { type: 'submit', class: 'small', text: 'Find students' })]);
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); search(); });
+    box.appendChild(el('h4', { text: 'Students' }));
+    box.appendChild(form);
+    box.appendChild(list);
+    return box;
+  }
+
+  function extraTime(exam, a) {
+    var minutes = window.prompt('Extra minutes for ' + a.name + ' (1 to 120):', '5');
+    if (!minutes) return;
+    var why = window.prompt('Reason (for the record):', '');
+    if (!why) return;
+    call('control.extend', { examId: exam.examId, attemptId: a.attemptId, minutes: Number(minutes), reason: why, clientRequestId: rid() })
+      .then(function () { message(minutes + ' minutes added for ' + a.name + '.'); }).catch(fail);
+  }
+})();
+</script>

@@ -47,7 +47,15 @@ var Config = (function () {
 
     // Lists
     DEFAULT_PAGE_SIZE: 50,
-    MAX_PAGE_SIZE: 500
+    MAX_PAGE_SIZE: 500,
+
+    // Live examinations (sized for about 500 students at once on one account; see deployment/LOAD.md)
+    EXAM_SAVE_INTERVAL_SEC: 30,        // the exam page sends saved answers this often (plus on submit)
+    EXAM_SAVE_GRACE_SEC: 90,           // saves arriving this long after the deadline are still accepted
+    EXAM_PREPARE_BATCH: 40,            // attempts created per "Prepare" call
+    EXAM_FINALIZE_BATCH: 40,           // attempts submitted per "Submit remaining" call
+    EXAM_EVENTS_MAX_PER_SAVE: 300,     // activity events accepted in one save
+    EXAM_CACHE_SECONDS: 6 * 60 * 60    // CacheService maximum
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

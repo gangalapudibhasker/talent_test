@@ -402,6 +402,10 @@
       </section>
 
       <!-- Everyone: account -->
+      <!-- Examinations (built by Exams.html) and the student's tests (built by Exam.html) -->
+      <section id="panelExams" class="card panel hidden"></section>
+      <section id="panelTests" class="card panel hidden"></section>
+
       <section id="panelAccount" class="card panel hidden">
         <h3>My account</h3>
         <form id="changeForm" autocomplete="off">
@@ -443,6 +447,7 @@
   </section>
 
   <!-- Filled only while printing PIN slips -->
+  <div id="examScreen" class="exam-screen hidden"></div>
   <div id="printArea" aria-hidden="true"></div>
 
   <!-- orgCode and activateToken are reduced to safe characters in doGet, so printing them unescaped here is safe -->
@@ -450,5 +455,7 @@
   <?!= include('frontend/CutterLogic') ?>
   <?!= include('frontend/JavaScript') ?>
   <?!= include('frontend/Papers') ?>
+  <?!= include('frontend/Exams') ?>
+  <?!= include('frontend/Exam') ?>
 </body>
 </html>

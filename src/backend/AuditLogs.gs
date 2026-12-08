@@ -26,12 +26,13 @@ var Audit = (function () {
 
   function writeEntry(entry) {
     if (entry.org_id) {
-      Db.forOrg(entry.org_id).table('AUDIT_LOGS').insert(entry, entry.user_id || 'system');
+      // appendRaw: no script lock and no whole-sheet read, so audit entries never queue behind a live exam
+      Db.forOrg(entry.org_id).table('AUDIT_LOGS').appendRaw(entry, entry.user_id || 'system');
     } else {
       var platformEntry = Utils.clone(entry);
       delete platformEntry.scope;
       delete platformEntry.role;
-      Db.platform().table('PLATFORM_AUDIT_LOGS').insert(platformEntry, entry.user_id || 'system');
+      Db.platform().table('PLATFORM_AUDIT_LOGS').appendRaw(platformEntry, entry.user_id || 'system');
     }
   }
 

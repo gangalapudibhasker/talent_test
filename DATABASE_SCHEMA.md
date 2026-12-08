@@ -2,12 +2,12 @@
 
 Generated from `database/schema.src.js` by `tools/build-schema.js`. Do not edit by hand.
 
-**80 sheets** in five kinds of spreadsheet file.
+**81 sheets** in five kinds of spreadsheet file.
 
 | File kind | Sheets | Meaning |
 | --- | --- | --- |
 | PLATFORM | 16 | One spreadsheet for the whole platform. Never reset. |
-| CORE | 31 | One spreadsheet per organisation. |
+| CORE | 32 | One spreadsheet per organisation. |
 | COMMS | 9 | One spreadsheet per organisation. |
 | EXAM | 13 | One spreadsheet per examination. |
 | ACTIVITY | 11 | One spreadsheet per examination. |
@@ -653,6 +653,11 @@ Primary key: `exam_id` (prefix `EXM`) · organisation-scoped
 | security_level | string |  |
 | exam_file_id | string |  |
 | activity_file_id | string |  |
+| drive_folder_id | string |  |
+| instructions_html | string |  |
+| show_score_after_submit | boolean |  |
+| published_at | datetime |  |
+| published_by | string |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |
@@ -702,6 +707,35 @@ Primary key: `stage_id` (prefix `STG`) · organisation-scoped
 | closes_at | datetime |  |
 | duration_min | number |  |
 | state | string |  |
+| title | string |  |
+| prepared_at | datetime |  |
+| prepared_count | number |  |
+| closed_at | datetime |  |
+| created_at | datetime |  |
+| created_by | string |  |
+| updated_at | datetime |  |
+| updated_by | string |  |
+| row_version | number |  |
+| status | string |  |
+
+### STAGE_PAPERS
+
+Which question paper each class sits in a stage, and the frozen copy students receive
+
+Primary key: `stage_paper_id` (prefix `SPP`) · organisation-scoped
+
+| Column | Type | Required |
+| --- | --- | --- |
+| stage_paper_id | string | ✓ |
+| org_id | string | ✓ |
+| exam_id | string | ✓ |
+| stage_id | string | ✓ |
+| class | string | ✓ |
+| paper_id | string | ✓ |
+| question_count | number |  |
+| package_file_id | string |  |
+| package_checksum | string |  |
+| frozen_at | datetime |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |
@@ -730,6 +764,7 @@ Primary key: `control_id` (prefix `CTL`) · organisation-scoped
 | paused_at | datetime |  |
 | changed_by | string |  |
 | changed_at | datetime |  |
+| pause_log | json |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |
@@ -1499,6 +1534,14 @@ Primary key: `attempt_id` (prefix `ATT`) · organisation-scoped
 | shuffle_seed | string |  |
 | response_block_start | number |  |
 | state | string |  |
+| class | string |  |
+| stage_paper_id | string |  |
+| question_count | number |  |
+| answered_count | number |  |
+| last_saved_at | datetime |  |
+| browser | string |  |
+| result_summary | json |  |
+| session_key_hash | string |  |
 | created_at | datetime |  |
 | created_by | string |  |
 | updated_at | datetime |  |

@@ -143,6 +143,14 @@ var Db = (function () {
     return out;
   };
 
+  /** Like find, but each record keeps its current sheet row in `__row` (a locator, never an identifier). */
+  Table.prototype.findWithRow = function (filter) {
+    var self = this;
+    return this._load().filter(function (row) { return self._visible(row) && matches(row, filter); }).map(function (r) {
+      var c = strip(r); c.__row = r.__row; return c;
+    });
+  };
+
   Table.prototype.findOne = function (filter) {
     var rows = this.find(filter);
     return rows.length ? rows[0] : null;
@@ -187,7 +195,7 @@ var Db = (function () {
   };
 
   Table.prototype._toValues = function (row) {
-    var header = this._header || this._load() && this._header;
+    var header = this._header || this._loadHeader();
     var self = this;
     return header.map(function (h) { return h ? toCell(self._colDef(h), row[h]) : ''; });
   };
@@ -209,27 +217,104 @@ var Db = (function () {
     return row;
   };
 
-  /** Inserts many rows with one write. All rows are validated before anything is written. */
-  Table.prototype.insertMany = function (list, actor) {
+  /**
+   * Inserts many rows with one write. All rows are validated before anything is written.
+   * The returned array carries `firstRow`, the sheet row of the first inserted record, so a caller can
+   * keep a locator for later direct writes (always verified against the primary key before use).
+   * options.skipDuplicateCheck: for freshly generated IDs in large sheets, skips reading every existing row.
+   */
+  Table.prototype.insertMany = function (list, actor, options) {
     var self = this;
     var rows = (list || []).map(function (d) { return self._prepareInsert(d, actor); });
     if (!rows.length) return [];
     withLock(function () {
       self._rows = null;
-      self._load();
       var pk = self.def.pk;
-      var existing = {};
-      self._rows.forEach(function (r) { existing[r[pk]] = true; });
-      rows.forEach(function (r) {
-        if (existing[r[pk]]) throw new AppError('DB_DUPLICATE_KEY', 'Duplicate ' + pk + ' ' + r[pk]);
-        existing[r[pk]] = true;
-      });
+      if (options && options.skipDuplicateCheck) {
+        self._loadHeader();
+      } else {
+        self._load();
+        var existing = {};
+        self._rows.forEach(function (r) { existing[r[pk]] = true; });
+        rows.forEach(function (r) {
+          if (existing[r[pk]]) throw new AppError('DB_DUPLICATE_KEY', 'Duplicate ' + pk + ' ' + r[pk]);
+          existing[r[pk]] = true;
+        });
+      }
       var sheet = self._sheet();
       var values = rows.map(function (r) { return self._toValues(r); });
-      sheet.getRange(sheet.getLastRow() + 1, 1, values.length, values[0].length).setValues(values);
+      var first = sheet.getLastRow() + 1;
+      sheet.getRange(first, 1, values.length, values[0].length).setValues(values);
+      rows.firstRow = first;
       self._rows = null;
     });
     return rows;
+  };
+
+  // ------------------------------------------------------------ direct row access (live examinations)
+  // During a live exam hundreds of students write at once. These helpers avoid the script lock and
+  // avoid reading whole sheets. They are safe because each attempt owns its own rows: the rows are
+  // created in advance, a row number is only a locator, and every read is checked against the
+  // expected primary key and organisation before anything is overwritten.
+
+  Table.prototype._loadHeader = function () {
+    if (this._header) return this._header;
+    var sheet = this._sheet();
+    this._header = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(String);
+    return this._header;
+  };
+
+  /** Reads `count` rows starting at sheet row `rowNumber`. Rows of another organisation are refused. */
+  Table.prototype.readAt = function (rowNumber, count) {
+    var header = this._loadHeader();
+    var n = count || 1;
+    if (!(rowNumber >= 2)) throw new AppError('DB_BAD_LOCATOR', 'Invalid row locator');
+    var values = this._sheet().getRange(rowNumber, 1, n, header.length).getValues();
+    var self = this;
+    return values.map(function (vals, i) {
+      var obj = { __row: rowNumber + i };
+      header.forEach(function (h, c) { if (h) obj[h] = fromCell(self._colDef(h), vals[c]); });
+      if (self.def.orgScoped && self.orgId && obj.org_id !== self.orgId) throw new AppError('ORG_DENIED', 'This record belongs to another organisation');
+      return obj;
+    });
+  };
+
+  /**
+   * Overwrites consecutive rows starting at `rowNumber` with `records` (full records as returned by readAt).
+   * Each record must still be the one at that row: its primary key is compared with `expectedKeys`.
+   */
+  Table.prototype.writeAt = function (rowNumber, records, expectedKeys, actor) {
+    if (this.def.log) throw new AppError('DB_APPEND_ONLY', this.sheetName + ' is append-only');
+    var self = this;
+    var pk = this.def.pk;
+    var current = this.readAt(rowNumber, records.length);
+    current.forEach(function (row, i) {
+      if (row[pk] !== expectedKeys[i]) throw new AppError('DB_LOCATOR_STALE', 'Row ' + (rowNumber + i) + ' no longer holds ' + expectedKeys[i]);
+    });
+    var now = Utils.nowIso();
+    var values = records.map(function (r, i) {
+      var next = strip(r);
+      next[pk] = expectedKeys[i];
+      next.org_id = current[i].org_id;
+      next.updated_at = now;
+      next.updated_by = actor || 'system';
+      next.row_version = (Number(current[i].row_version) || 0) + 1;
+      return self._toValues(next);
+    });
+    this._sheet().getRange(rowNumber, 1, values.length, values[0].length).setValues(values);
+    this._rows = null;
+  };
+
+  /**
+   * Appends one record without the script lock (Sheet.appendRow is atomic). For append-only logs with
+   * generated keys, where many students write at once. No duplicate check.
+   */
+  Table.prototype.appendRaw = function (data, actor) {
+    var row = this._prepareInsert(data, actor);
+    this._loadHeader();
+    this._sheet().appendRow(this._toValues(row));
+    this._rows = null;
+    return row;
   };
 
   /**
@@ -318,7 +403,25 @@ var Db = (function () {
     return api;
   }
 
+  /**
+   * Tables of an examination opened directly from file IDs the server already verified and cached
+   * (used on the live-exam path to avoid re-reading the organisation and examination lists on every save).
+   * Rows are still filtered and stamped by organisation.
+   */
+  function examFiles(orgId, examFileId, activityFileId) {
+    if (!orgId) throw new AppError('ORG_REQUIRED', 'No organisation in this session');
+    return {
+      table: function (name) {
+        var kind = Schema.def(name).file;
+        if (kind === 'EXAM') return new Table(examFileId, name, orgId);
+        if (kind === 'ACTIVITY') return new Table(activityFileId, name, orgId);
+        throw new AppError('DB_WRONG_FILE', name + ' is not an examination sheet');
+      }
+    };
+  }
+
   return {
+    examFiles: examFiles,
     platform: platform,
     forOrg: forOrg,
     /** Clears per-execution caches (used by tests and after provisioning). */
