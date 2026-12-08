@@ -69,6 +69,11 @@ var Router = (function () {
     bigText(m.instructions_html, 20000);
   }
 
+  function holdInput(p) {
+    str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'reasonCategory', true, 30); str(p, 'remarks', true, 2000);
+    if (p.flagIds !== undefined && (!Array.isArray(p.flagIds) || p.flagIds.length > 50)) throw new AppError('VALIDATION_FAILED', 'flagIds must be a list');
+  }
+
   function examInput(e) {
     if (!e || typeof e !== 'object') throw new AppError('VALIDATION_FAILED', 'Examination details are required');
     ['exam_kind', 'academic_year', 'security_level'].forEach(function (f) { str(e, f, false, 20); });
@@ -644,6 +649,121 @@ var Router = (function () {
         p.items.forEach(function (it) { str(it, 'questionId', true, 20); });
       },
       handler: function (ctx) { return TimeAnalysis.apply(ctx.session, ctx.payload.items); }
+    },
+    // ------------------------------------------------------------ results (Phase 8)
+    'results.compute': {
+      permission: 'RESULT.COMPUTE', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20);
+        if (p.tieBreakers !== undefined && (!Array.isArray(p.tieBreakers) || p.tieBreakers.length > 6)) throw new AppError('VALIDATION_FAILED', 'tieBreakers must be a list');
+      },
+      handler: function (ctx) { var p = ctx.payload; return Ranking.compute(ctx.session, p.examId, { tieBreakers: p.tieBreakers, restart: !!p.restart }); }
+    },
+    'results.exams': {
+      permission: 'RESULT.VIEW',
+      handler: function (ctx) { return Ranking.exams(ctx.session); }
+    },
+    'results.runs': {
+      permission: 'RESULT.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Ranking.runs(ctx.session, ctx.payload.examId); }
+    },
+    'results.approve': {
+      permission: 'RESULT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'runId', true, 20); },
+      handler: function (ctx) { return Ranking.approve(ctx.session, ctx.payload.examId, ctx.payload.runId); }
+    },
+    'results.publish': {
+      permission: 'RESULT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'runId', true, 20); },
+      handler: function (ctx) { var p = ctx.payload; return Ranking.publish(ctx.session, p.examId, p.runId, !!p.releaseSheets); }
+    },
+    'results.releaseSheets': {
+      permission: 'RESULT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Ranking.releaseSheets(ctx.session, ctx.payload.examId); }
+    },
+    'results.merit': {
+      permission: 'RESULT.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'runId', false, 20); str(p, 'class', false, 2); str(p, 'level', false, 10); str(p, 'scopeId', false, 20); },
+      handler: function (ctx) { return Ranking.merit(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'shortlist.compute': {
+      permission: 'RESULT.COMPUTE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); if (!p.rule || typeof p.rule !== 'object') throw new AppError('VALIDATION_FAILED', 'rule is required'); },
+      handler: function (ctx) { return Ranking.shortlist(ctx.session, ctx.payload.examId, ctx.payload.rule); }
+    },
+    'shortlist.list': {
+      permission: 'RESULT.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Ranking.shortlistView(ctx.session, ctx.payload.examId); }
+    },
+    'shortlist.approve': {
+      permission: 'RESULT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'targetStageId', false, 20); },
+      handler: function (ctx) { return Ranking.approveShortlist(ctx.session, ctx.payload.examId, ctx.payload.targetStageId); }
+    },
+    'holds.withhold': {
+      permission: 'RESULT.HOLD.APPROVE', write: true,
+      validate: function (p) { holdInput(p); },
+      handler: function (ctx) { var p = ctx.payload; return ResultHolds.withhold(ctx.session, p.examId, p.attemptId, p); }
+    },
+    'holds.propose': {
+      permission: 'RESULT.HOLD.PROPOSE', write: true,
+      validate: function (p) { holdInput(p); },
+      handler: function (ctx) { var p = ctx.payload; return ResultHolds.propose(ctx.session, p.examId, p.attemptId, p); }
+    },
+    'holds.approve': {
+      permission: 'RESULT.HOLD.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); },
+      handler: function (ctx) { return ResultHolds.approve(ctx.session, ctx.payload.examId, ctx.payload.holdId); }
+    },
+    'holds.reject': {
+      permission: 'RESULT.HOLD.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); str(p, 'remarks', true, 2000); },
+      handler: function (ctx) { var p = ctx.payload; return ResultHolds.reject(ctx.session, p.examId, p.holdId, p.remarks); }
+    },
+    'holds.decide': {
+      permission: 'RESULT.HOLD.DECIDE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); str(p, 'decision', true, 10); str(p, 'remarks', true, 2000); },
+      handler: function (ctx) { var p = ctx.payload; return ResultHolds.decide(ctx.session, p.examId, p.holdId, p.decision, p.remarks); }
+    },
+    'holds.informed': {
+      permission: 'RESULT.HOLD.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); },
+      handler: function (ctx) { return ResultHolds.markInformed(ctx.session, ctx.payload.examId, ctx.payload.holdId); }
+    },
+    'holds.notice': {
+      permission: 'RESULT.HOLD.APPROVE',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); },
+      handler: function (ctx) { return ResultHolds.notice(ctx.session, ctx.payload.examId, ctx.payload.holdId); }
+    },
+    'holds.list': {
+      permission: 'RESULT.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'state', false, 12); },
+      handler: function (ctx) { return ResultHolds.list(ctx.session, ctx.payload.examId, ctx.payload.state); }
+    },
+    'holds.document': {
+      permission: 'RESULT.HOLD.APPROVE',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'holdId', true, 20); str(p, 'fileId', true, 20); },
+      handler: function (ctx) { var p = ctx.payload; return ResultHolds.document(ctx.session, p.examId, p.holdId, p.fileId); }
+    },
+    'results.mine': {
+      permission: 'RESULT.VIEW_OWN',
+      handler: function (ctx) { return Ranking.mine(ctx.session); }
+    },
+    'results.sheet': {
+      permission: 'RESULT.VIEW_OWN',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Ranking.sheet(ctx.session, ctx.payload.examId); }
+    },
+    'results.explain': {
+      permission: 'RESULT.VIEW_OWN', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20); str(p, 'text', true, 4000);
+        if (p.document) { str(p.document, 'fileName', true, 120); str(p.document, 'base64', true, 7200000); }
+      },
+      handler: function (ctx) { return ResultHolds.explain(ctx.session, ctx.payload.examId, ctx.payload); }
     },
     'titles.preview': {
       permission: 'EXAM.MANAGE',

@@ -73,7 +73,12 @@ var Config = (function () {
       sameWrongMin: 5, sameWrongShare: 0.25, sameWrongHighShare: 0.5,   // identical wrong answers between two students
       sameTimeSec: 20, sameTimeMin: 5, sameTimeShare: 0.4   // same final answers given within 20 s of each other
     },
-    PACING: { rushed: 0.25, fast: 0.6, onPace: 1.5, slow: 3 }
+    PACING: { rushed: 0.25, fast: 0.6, onPace: 1.5, slow: 3 },
+
+    // Results (Phase 8)
+    RESULT_BATCH: 100,                  // attempts scored per "Compute results" call
+    HOLD_REVIEW_DAYS: 7,                // default days a student has to send an explanation after a result is withheld
+    TIE_BREAKERS: ['FEWER_INCORRECT', 'LESS_ACTIVE_TIME', 'EARLIER_SUBMISSION']   // allowed rules (plus SECTION:<name>)
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

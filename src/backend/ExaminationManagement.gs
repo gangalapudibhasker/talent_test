@@ -69,6 +69,7 @@ var Exams = (function () {
       classes: String(e.classes || '').split(',').filter(Boolean), title: Titles.effective(e, o), titleGenerated: e.title_generated,
       titleCustom: e.title_custom, titleTe: e.title_te, securityLevel: e.security_level, showScoreAfterSubmit: !!e.show_score_after_submit,
       instructionsHtml: e.instructions_html, published: !!e.published_at, publishedAt: e.published_at || null, rowVersion: e.row_version,
+      resultsPublishedAt: e.results_published_at || null, sheetsReleasedAt: e.sheets_released_at || null,
       status: e.status
     };
   }

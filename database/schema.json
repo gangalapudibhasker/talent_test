@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -2280,6 +2280,26 @@
         {
           "name": "published_by",
           "type": "string",
+          "required": false
+        },
+        {
+          "name": "results_run_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "results_published_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "results_published_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sheets_released_at",
+          "type": "datetime",
           "required": false
         },
         {
@@ -5768,6 +5788,51 @@
           "required": false
         },
         {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "district_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "mandal_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "max_score",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "section_scores",
+          "type": "json",
+          "required": false
+        },
+        {
+          "name": "active_ms",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "submitted_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "stage_paper_id",
+          "type": "string",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -5855,6 +5920,51 @@
         {
           "name": "is_current",
           "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "provisional",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "approved_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "approved_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "published_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "published_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "attempt_total",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "computed_count",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "notes",
+          "type": "string",
           "required": false
         },
         {
@@ -5948,6 +6058,26 @@
           "required": false
         },
         {
+          "name": "attempt_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "final_score",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "percentage",
+          "type": "number",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -6025,6 +6155,56 @@
         {
           "name": "is_additional",
           "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "attempt_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "district_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "rank",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "final_score",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "percentage",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "target_stage_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "approved_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "approved_at",
+          "type": "datetime",
           "required": false
         },
         {
@@ -6254,6 +6434,21 @@
         },
         {
           "name": "decision_remarks",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "explanation_text",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "explained_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "district_id",
           "type": "string",
           "required": false
         },

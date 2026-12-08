@@ -21,9 +21,16 @@ var Scoring = (function () {
   }
 
   /** meta: [{no, qid, type, m, n}], answers: {no: {v}}. Returns totals and a per-question review. */
-  function score(orgId, meta, answers, withExplanations) {
+  function keysOf(orgId) {
     var keys = {};
     Db.forOrg(orgId).table('ANSWER_KEYS').find().forEach(function (k) { keys[k.question_id] = k; });
+    return keys;
+  }
+
+  function score(orgId, meta, answers, withExplanations) { return scoreWith(keysOf(orgId), meta, answers, withExplanations); }
+
+  /** Same as score, with the keys already loaded (used when scoring many attempts). */
+  function scoreWith(keys, meta, answers, withExplanations) {
     var out = { correct: 0, incorrect: 0, unanswered: 0, score: 0, maxScore: 0, review: [] };
     meta.forEach(function (q) {
       var v = (answers[q.no] && answers[q.no].v) || '';
@@ -41,5 +48,5 @@ var Scoring = (function () {
     return out;
   }
 
-  return { score: score, isCorrect: isCorrect };
+  return { score: score, scoreWith: scoreWith, keysOf: keysOf, isCorrect: isCorrect };
 })();

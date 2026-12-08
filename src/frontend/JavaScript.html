@@ -12,6 +12,7 @@
   function el(tag, attrs, children) {
     var e = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
+      if (attrs[k] === undefined || attrs[k] === null || attrs[k] === false) return;   // attribute left off
       if (k === 'text') e.textContent = attrs[k];
       else if (k === 'class') e.className = attrs[k];
       else if (k.indexOf('on') === 0) e.addEventListener(k.substring(2), attrs[k]);

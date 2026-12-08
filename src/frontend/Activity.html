@@ -325,6 +325,10 @@
       p.then(send).then(function () { message('Entry added.'); openReport(r.exam.examId, r.attempt.attemptId); }).catch(fail);
     });
     box.appendChild(form);
+    if (r.attempt.state === 'SUBMITTED' && A.withholdForm) {
+      var w = A.withholdForm(r.exam.examId, r.attempt.attemptId, function () { openReport(r.exam.examId, r.attempt.attemptId); });
+      if (w) box.appendChild(w);
+    }
     return box;
   }
 

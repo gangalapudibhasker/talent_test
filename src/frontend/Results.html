@@ -1,0 +1,372 @@
+<script>
+/**
+ * Results screens (Phase 8).
+ *   Administrators: compute a results run, approve and publish it, merit lists by class and level (print, CSV),
+ *   withheld results (one approval is enough), shortlist for the next stage.
+ *   Coordinators: published merit lists within their scope.
+ *   Students: My results (marks, ranks, topics), the response sheet with explanations, or the withheld notice
+ *   with a form to send an explanation.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var LEVEL = { ORG: 'Whole organisation', DISTRICT: 'District', MANDAL: 'Mandal', SCHOOL: 'School' };
+  var RUN = { COMPUTING: 'Computing', DRAFT: 'Draft', APPROVED: 'Approved', PUBLISHED: 'Published', SUPERSEDED: 'Replaced' };
+  var REASON = { IDENTICAL_ANSWERS: 'Identical answers with another student', IMPERSONATION: 'Someone else wrote the test', DEVICE_MISUSE: 'Device misuse',
+    OUTSIDE_HELP: 'Outside help', OTHER: 'Other' };
+  var HOLD = { PROPOSED: 'Proposed', WITHHELD: 'Withheld', CLEARED: 'Cleared', CANCELLED: 'Cancelled', REJECTED: 'Proposal rejected' };
+  var RULES = [['FEWER_INCORRECT', 'Fewer wrong answers'], ['LESS_ACTIVE_TIME', 'Less time taken (needs processed activity)'], ['EARLIER_SUBMISSION', 'Earlier submission']];
+  var state = { examId: null };
+
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function when(iso) { return iso ? new Date(iso).toLocaleString() : ''; }
+
+  // ================================================================== administrators and coordinators
+  A.registerPanel({ id: 'panelResults', label: 'Results', perm: 'RESULT.VIEW', load: loadAdmin });
+
+  function loadAdmin() {
+    var p = clear($('panelResults'));
+    p.appendChild(el('h3', { text: 'Results' }));
+    var pick = el('select', { 'aria-label': 'Examination' }, [el('option', { value: '', text: 'Loading…' })]);
+    var body = el('div');
+    p.appendChild(pick); p.appendChild(body);
+    call('results.exams').then(function (list) {
+      clear(pick).appendChild(el('option', { value: '', text: list.length ? 'Choose an examination…' : 'No results to show yet' }));
+      list.forEach(function (e) { pick.appendChild(el('option', { value: e.examId, text: e.examCode + ' · ' + e.title + (e.resultsPublishedAt ? ' (published)' : '') })); });
+      if (state.examId) { pick.value = state.examId; if (pick.value) open(); }
+    }).catch(fail);
+    pick.addEventListener('change', function () { state.examId = pick.value; if (pick.value) open(); });
+    function open() {
+      clear(body);
+      var tabs = el('div', { class: 'tabs wrap', role: 'tablist' }), inner = el('div');
+      var list = [['Merit list', meritTab]];
+      if (A.can('RESULT.COMPUTE')) list.unshift(['Results runs', runsTab]);
+      if (A.can('RESULT.HOLD.APPROVE') || A.can('RESULT.HOLD.PROPOSE')) list.push(['Withheld results', holdsTab]);
+      if (A.can('RESULT.COMPUTE')) list.push(['Shortlist', shortlistTab]);
+      list.forEach(function (t, i) {
+        var b = el('button', { type: 'button', role: 'tab', class: 'tab' + (i === 0 ? ' active' : ''), 'aria-selected': String(i === 0), text: t[0], onclick: function () {
+          Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+          b.classList.add('active'); b.setAttribute('aria-selected', 'true');
+          t[1](clear(inner));
+        } });
+        tabs.appendChild(b);
+      });
+      body.appendChild(tabs); body.appendChild(inner);
+      list[0][1](inner);
+    }
+  }
+
+  // ------------------------------------------------------------------ runs
+  function runsTab(box) {
+    var examId = state.examId;
+    box.appendChild(el('p', { class: 'muted', text: 'A run scores every submitted test of this examination and ranks students within each class. Runs are kept; a new run replaces the draft. Every sitting must be closed and every answer key confirmed.' }));
+    var rules = el('div');
+    RULES.forEach(function (r) { rules.appendChild(el('label', { class: 'inline' }, [el('input', { type: 'checkbox', value: r[0], checked: r[0] === 'FEWER_INCORRECT' ? 'checked' : undefined }), ' ' + r[1]])); });
+    var section = el('input', { placeholder: 'Section name (optional): higher score in this section breaks ties', maxlength: '60' });
+    var list = el('div');
+    var compute = button('Compute results', function (ev) {
+      var chosen = Array.prototype.filter.call(rules.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; });
+      if (section.value.trim()) chosen.splice(1, 0, 'SECTION:' + section.value.trim());
+      ev.target.disabled = true;
+      var first = true;
+      var step = function () {
+        var payload = { examId: examId, clientRequestId: rid() };
+        if (first) { payload.tieBreakers = chosen; payload.restart = true; first = false; }
+        return call('results.compute', payload).then(function (r) {
+          ev.target.textContent = r.remaining ? 'Scoring… ' + r.remaining + ' to go' : 'Compute results';
+          if (r.remaining) return step();
+          message('Results computed' + (r.run.provisional ? ' (provisional: some results are withheld or under review)' : '') + '.');
+        });
+      };
+      step().then(draw).catch(fail).then(function () { ev.target.disabled = false; ev.target.textContent = 'Compute results'; });
+    });
+    box.appendChild(el('h4', { text: 'Tie-break rules (in this order, after the score)' }));
+    box.appendChild(rules); box.appendChild(section); box.appendChild(compute);
+    box.appendChild(el('h4', { text: 'Runs' })); box.appendChild(list);
+    var draw = function () {
+      call('results.runs', { examId: examId }).then(function (runs) {
+        clear(list);
+        if (!runs.length) { list.appendChild(el('p', { class: 'muted', text: 'No runs yet.' })); return; }
+        list.appendChild(A.table(['Started', 'State', 'Rules', 'Ranked', 'Checksum', 'Notes', ''], runs.map(function (r) {
+          var act = null;
+          if (r.current && r.state === 'DRAFT') act = button('Approve', function () {
+            call('results.approve', { examId: examId, runId: r.runId, clientRequestId: rid() }).then(draw).catch(fail);
+          });
+          if (r.current && r.state === 'APPROVED') act = button('Publish to students', function () {
+            var sheets = A.confirmAction('Also release the response sheets (answers and explanations) to students now?\n\nOK = release them too · Cancel = results only');
+            if (!A.confirmAction('Publish these results? Students will see their marks and ranks.' + (r.provisional ? '\n\nThis run is provisional: some results are withheld.' : ''))) return;
+            call('results.publish', { examId: examId, runId: r.runId, releaseSheets: sheets, clientRequestId: rid() }).then(function () { message('Published.'); draw(); }).catch(fail);
+          });
+          return [when(r.startedAt), (RUN[r.state] || r.state) + (r.current ? ' · current' : '') + (r.provisional ? ' · provisional' : ''),
+            r.rules.join(', ') || '—', r.ranked + ' of ' + r.total, r.checksum ? r.checksum.slice(0, 12) : '', r.notes, act];
+        })));
+      }).catch(fail);
+    };
+    draw();
+  }
+
+  // ------------------------------------------------------------------ merit list
+  function meritTab(box) {
+    var cls = el('select', { 'aria-label': 'Class' }), level = el('select', { 'aria-label': 'Level' });
+    Object.keys(LEVEL).forEach(function (k) { level.appendChild(el('option', { value: k, text: LEVEL[k] })); });
+    var list = el('div'), info = el('p', { class: 'muted' });
+    var last = null;
+    box.appendChild(el('div', { class: 'actions' }, [cls, level,
+      button('Print', function () { printMerit(last); }, 'small secondary'), button('Download CSV', function () { meritCsv(last); }, 'small secondary')]));
+    box.appendChild(info); box.appendChild(list);
+    var draw = function () {
+      call('results.merit', { examId: state.examId, class: cls.value, level: level.value }).then(function (m) {
+        last = m;
+        if (!cls.options.length) {
+          m.classes.forEach(function (c) { cls.appendChild(el('option', { value: c, text: 'Class ' + c })); });
+          if (m.classes.length && !cls.value) { cls.value = m.classes[0]; return draw(); }
+        }
+        clear(list);
+        if (!m.run) { info.textContent = 'No results yet.'; return; }
+        info.textContent = (RUN[m.run.state] || m.run.state) + ' run' + (m.run.provisional ? ' · provisional' : '') + ' · ' + m.rows.length + ' students' +
+          (m.absent > 0 ? ' · ' + m.absent + ' registered but did not submit' : '');
+        var group = level.value === 'ORG' ? null : level.value === 'DISTRICT' ? 'district' : level.value === 'MANDAL' ? 'mandal' : 'school';
+        var rows = m.rows.slice().sort(function (a, b) { return group ? String(a[group]).localeCompare(String(b[group])) || (a.rank || 1e9) - (b.rank || 1e9) : 0; });
+        list.appendChild(A.table(['Rank', 'Reg. no.', 'Name', 'School', 'Mandal', 'District', 'Score', '%', 'Correct', 'Wrong', 'Blank', 'Note'], rows.map(function (r) {
+          var note = r.status === 'WITHHELD' ? 'Result withheld' : r.status === 'CANCELLED' ? 'Result cancelled' : r.status === 'UNDER_REVIEW' ? 'Under review' : r.trace;
+          return [r.rank === null ? '—' : r.rank, r.registrationNumber, r.name, r.school, r.mandal, r.district, r.score === null ? '—' : r.score + ' / ' + r.maxScore,
+            r.percentage === null ? '' : r.percentage, r.correct === null ? '' : r.correct, r.incorrect === null ? '' : r.incorrect, r.unanswered === null ? '' : r.unanswered, note];
+        })));
+      }).catch(fail);
+    };
+    cls.addEventListener('change', draw); level.addEventListener('change', draw);
+    draw();
+  }
+
+  function printMerit(m) {
+    if (!m || !m.rows.length) return message('Nothing to print', true);
+    var area = clear($('printArea'));
+    area.appendChild(el('h3', { text: 'Merit list' + (m.run.provisional ? ' (provisional)' : '') }));
+    area.appendChild(A.table(['Rank', 'Reg. no.', 'Name', 'School', 'District', 'Score', '%'], m.rows.map(function (r) {
+      return [r.rank === null ? '—' : r.rank, r.registrationNumber, r.name, r.school, r.district, r.score === null ? (r.status === 'WITHHELD' ? 'Withheld' : '—') : r.score, r.percentage === null ? '' : r.percentage];
+    })));
+    window.print();
+  }
+
+  function csv(name, header, rows) {
+    var cell = function (v) {
+      var s = v === null || v === undefined ? '' : String(v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var text = '﻿' + [header].concat(rows).map(function (r) { return r.map(cell).join(','); }).join('\r\n');
+    var a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function meritCsv(m) {
+    if (!m || !m.rows.length) return message('Nothing to download', true);
+    csv('merit-list-' + m.level.toLowerCase() + '.csv', ['Rank', 'Reg no', 'Name', 'Class', 'School', 'Mandal', 'District', 'Score', 'Max', 'Percent', 'Correct', 'Wrong', 'Blank', 'Status', 'Tie-break'],
+      m.rows.map(function (r) { return [r.rank, r.registrationNumber, r.name, r.class, r.school, r.mandal, r.district, r.score, r.maxScore, r.percentage, r.correct, r.incorrect, r.unanswered, r.status, r.trace]; }));
+  }
+
+  // ------------------------------------------------------------------ withheld results
+  function holdsTab(box) {
+    var examId = state.examId;
+    box.appendChild(el('p', { class: 'muted', text: 'One approval is enough. Withhold from a student\'s activity report (Activity & integrity). The student sees only a neutral notice until the decision.' }));
+    var list = el('div');
+    box.appendChild(list);
+    var draw = function () {
+      call('holds.list', { examId: examId }).then(function (hs) {
+        clear(list);
+        if (!hs.length) { list.appendChild(el('p', { class: 'muted', text: 'No withheld results.' })); return; }
+        hs.forEach(function (h) { list.appendChild(holdCard(examId, h, draw)); });
+      }).catch(fail);
+    };
+    draw();
+  }
+
+  function holdCard(examId, h, redraw) {
+    var card = el('div', { class: 'card' }, [
+      el('div', { class: 'home-head' }, [el('strong', { text: h.name + ' (' + h.registrationNumber + ')' }),
+        el('span', { class: 'chip ' + (h.state === 'WITHHELD' || h.state === 'CANCELLED' ? 'bad' : h.state === 'CLEARED' ? 'ok' : ''), text: HOLD[h.state] || h.state })]),
+      el('p', { text: (REASON[h.reason] || h.reason) + ' — ' + h.remarks }),
+      el('p', { class: 'muted', text: 'Proposed ' + when(h.proposedAt) + (h.approvedAt ? ' · withheld ' + when(h.approvedAt) : '') + (h.notifiedAt ? ' · student informed ' + when(h.notifiedAt) : '') +
+        (h.decidedAt ? ' · decided ' + when(h.decidedAt) : '') })]);
+    if (h.explanation) card.appendChild(el('div', { class: 'notice' }, [el('strong', { text: 'Student\'s explanation (' + when(h.explainedAt) + '): ' }), h.explanation]));
+    h.explanationFiles.forEach(function (f) {
+      card.appendChild(button('Open the student\'s document', function () {
+        call('holds.document', { examId: examId, holdId: h.holdId, fileId: f }).then(function (d) {
+          var bin = atob(d.base64), bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          window.open(URL.createObjectURL(new Blob([bytes], { type: d.mimeType })), '_blank', 'noopener');
+        }).catch(fail);
+      }, 'small secondary'));
+    });
+    if (h.recommendation) card.appendChild(el('p', { text: 'Committee recommendation: ' + h.recommendation.replace(/_/g, ' ').toLowerCase() }));
+    if (h.decisionRemarks) card.appendChild(el('p', { text: 'Decision remarks: ' + h.decisionRemarks }));
+    var acts = el('div', { class: 'actions' });
+    var remarks = el('input', { placeholder: 'Reasons for your action', maxlength: '2000' });
+    if (h.state === 'PROPOSED' && A.can('RESULT.HOLD.APPROVE')) {
+      acts.appendChild(button('Withhold (approve)', function () { call('holds.approve', { examId: examId, holdId: h.holdId, clientRequestId: rid() }).then(redraw).catch(fail); }));
+      acts.appendChild(button('Reject proposal', function () { call('holds.reject', { examId: examId, holdId: h.holdId, remarks: remarks.value, clientRequestId: rid() }).then(redraw).catch(fail); }, 'small secondary'));
+    }
+    if (h.state === 'WITHHELD' && A.can('RESULT.HOLD.APPROVE')) {
+      acts.appendChild(button('Copy notice for the student', function () {
+        call('holds.notice', { examId: examId, holdId: h.holdId }).then(function (n) {
+          (navigator.clipboard ? navigator.clipboard.writeText(n.text) : Promise.reject()).then(function () { message('Notice copied. Send it privately, never in a group.'); })
+            .catch(function () { window.prompt('Copy this notice:', n.text); });
+        }).catch(fail);
+      }, 'small secondary'));
+      if (!h.notifiedAt) acts.appendChild(button('Mark student informed', function () { call('holds.informed', { examId: examId, holdId: h.holdId, clientRequestId: rid() }).then(redraw).catch(fail); }, 'small secondary'));
+    }
+    if (A.can('RESULT.HOLD.DECIDE') && (h.state === 'WITHHELD' || h.state === 'CANCELLED')) {
+      var decide = function (d, q) {
+        if (!A.confirmAction(q)) return;
+        call('holds.decide', { examId: examId, holdId: h.holdId, decision: d, remarks: remarks.value, clientRequestId: rid() }).then(function () { message('Decision recorded.'); redraw(); }).catch(fail);
+      };
+      if (h.state === 'WITHHELD') {
+        acts.appendChild(button('Clear (release result)', function () { decide('CLEARED', 'Clear this result? Compute results again afterwards so the student is ranked.'); }));
+        acts.appendChild(button('Cancel result', function () { decide('CANCELLED', 'Cancel this result? It stays cancelled unless reopened.'); }, 'small danger'));
+      } else acts.appendChild(button('Reopen', function () { decide('REOPEN', 'Reopen this cancelled result for review?'); }, 'small secondary'));
+    }
+    if (acts.children.length) { card.appendChild(remarks); card.appendChild(acts); }
+    return card;
+  }
+
+  /** Used by the activity report: withhold (or propose) from a student's report. */
+  A.withholdForm = function (examId, attemptId, done) {
+    var canWithhold = A.can('RESULT.HOLD.APPROVE');
+    if (!canWithhold && !A.can('RESULT.HOLD.PROPOSE')) return null;
+    var reason = el('select', {}, Object.keys(REASON).map(function (k) { return el('option', { value: k, text: REASON[k] }); }));
+    var remarks = el('textarea', { rows: '2', maxlength: '2000', placeholder: 'Reasons (kept on record; never sent to the student)' });
+    var days = el('input', { type: 'number', min: '1', max: '60', value: '7', 'aria-label': 'Days for the student to explain' });
+    var form = el('form', { class: 'card no-print' }, [el('h4', { text: canWithhold ? 'Withhold this result' : 'Propose withholding this result' }),
+      el('p', { class: 'muted', text: canWithhold ? 'Takes effect at once (one approval is enough). The student sees only a neutral notice.' : 'An administrator will approve or reject the proposal.' }),
+      el('div', { class: 'grid2' }, [el('div', {}, [el('label', { text: 'Reason' }), reason]), el('div', {}, [el('label', { text: 'Days to explain' }), days])]),
+      el('label', { text: 'Reasons' }), remarks, el('button', { type: 'submit', class: 'small danger', text: canWithhold ? 'Withhold result' : 'Propose' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (canWithhold && !A.confirmAction('Withhold this student\'s result now?')) return;
+      call(canWithhold ? 'holds.withhold' : 'holds.propose', { examId: examId, attemptId: attemptId, reasonCategory: reason.value, remarks: remarks.value,
+        reviewPeriodDays: Number(days.value), clientRequestId: rid() }).then(function (h) { message('Result ' + (HOLD[h.state] || h.state).toLowerCase() + '.'); if (done) done(h); }).catch(fail);
+    });
+    return form;
+  };
+
+  // ------------------------------------------------------------------ shortlist
+  function shortlistTab(box) {
+    var examId = state.examId;
+    var top = el('input', { type: 'number', min: '0', placeholder: 'e.g. 50' }), perDistrict = el('input', { type: 'number', min: '0', placeholder: 'e.g. 10' });
+    var pct = el('input', { type: 'number', min: '0', max: '100', placeholder: 'e.g. 60' });
+    var combine = el('select', {}, [el('option', { value: 'ANY', text: 'Any one condition is enough' }), el('option', { value: 'ALL', text: 'Every condition must hold' })]);
+    var list = el('div');
+    var target = el('select', { 'aria-label': 'Next stage' }, [el('option', { value: '', text: 'Do not register anywhere yet' })]);
+    call('activity.exams').then(function (xs) {
+      xs.forEach(function (x) { if (x.exam.examId === examId) return; x.sittings.forEach(function (s) { if (s.state !== 'CLOSED') target.appendChild(el('option', { value: s.stageId, text: x.exam.title + ' — ' + s.title })); }); });
+    }).catch(function () { /* the list of next stages is optional */ });
+    box.appendChild(el('p', { class: 'muted', text: 'Uses the current approved run, per class. Withheld results are left out. After an approval, later qualifiers are added as additional candidates; nobody approved loses their place.' }));
+    box.appendChild(el('div', { class: 'grid2' }, [el('div', {}, [el('label', { text: 'Top N overall (per class)' }), top]), el('div', {}, [el('label', { text: 'Top N in each district' }), perDistrict]),
+      el('div', {}, [el('label', { text: 'Minimum percentage' }), pct]), el('div', {}, [el('label', { text: 'Combine' }), combine])]));
+    box.appendChild(button('Prepare shortlist', function () {
+      call('shortlist.compute', { examId: examId, rule: { topOverall: top.value, topPerDistrict: perDistrict.value, minPercentage: pct.value, combine: combine.value }, clientRequestId: rid() })
+        .then(draw).catch(fail);
+    }));
+    box.appendChild(list);
+    box.appendChild(el('div', { class: 'actions' }, [el('label', { text: 'Register approved students for:' }), target,
+      button('Approve proposed candidates', function () {
+        if (!A.confirmAction('Approve the proposed candidates' + (target.value ? ' and register them for the chosen sitting' : '') + '?')) return;
+        call('shortlist.approve', { examId: examId, targetStageId: target.value, clientRequestId: rid() }).then(function (r) {
+          message(r.approved + ' approved' + (target.value ? ', ' + r.registered + ' registered' : '') + '.'); load();
+        }).catch(fail);
+      })]));
+    var draw = function (v) {
+      clear(list);
+      if (!v.rows.length) { list.appendChild(el('p', { class: 'muted', text: 'No candidates.' })); return; }
+      list.appendChild(el('p', { text: v.proposed + ' proposed · ' + v.approved + ' approved' }));
+      list.appendChild(A.table(['Class', 'Rank', 'Reg. no.', 'Name', 'District', 'Score', '%', 'State'], v.rows.map(function (r) {
+        return [r.class, r.rank, r.registrationNumber, r.name, r.district, r.score, r.percentage, (r.state === 'APPROVED' ? 'Approved' : 'Proposed') + (r.additional ? ' (additional)' : '')];
+      })));
+    };
+    var load = function () { call('shortlist.list', { examId: examId }).then(draw).catch(fail); };
+    load();
+  }
+
+  // ================================================================== students
+  A.registerPanel({ id: 'panelMyResults', label: 'My results', perm: 'RESULT.VIEW_OWN', load: loadMine });
+
+  function loadMine() {
+    var p = clear($('panelMyResults'));
+    p.appendChild(el('h3', { text: 'My results' }));
+    var box = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
+    p.appendChild(box);
+    call('results.mine').then(function (list) {
+      clear(box);
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'No results have been published for you yet.' })); return; }
+      list.forEach(function (r) { box.appendChild(resultCard(r)); });
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  }
+
+  function resultCard(r) {
+    var card = el('div', { class: 'card' }, [el('strong', { text: r.title }), r.titleTe ? el('div', { class: 'te', text: r.titleTe }) : null]);
+    if (r.status === 'WITHHELD') {
+      card.appendChild(el('p', { class: 'warn', text: 'Your result is withheld while it is verified. You will be informed of the decision.' }));
+      if (r.explained) card.appendChild(el('p', { class: 'muted', text: 'Your explanation has been received.' }));
+      if (r.canExplain) card.appendChild(explainForm(r));
+      return card;
+    }
+    if (r.status === 'CANCELLED') { card.appendChild(el('p', { class: 'error', text: 'Your result in this examination has been cancelled after review.' })); return card; }
+    card.appendChild(el('p', { class: 'exam-score', text: r.score + ' / ' + r.maxScore + '  (' + r.percentage + '%)' }));
+    card.appendChild(el('p', { text: 'Correct ' + r.correct + ' · Wrong ' + r.incorrect + ' · Not answered ' + r.unanswered + (r.negative ? ' · Negative marks ' + r.negative : '') }));
+    var ranks = [['ORG', 'Overall'], ['DISTRICT', 'District'], ['MANDAL', 'Mandal'], ['SCHOOL', 'School']].filter(function (x) { return r.ranks[x[0]]; });
+    if (ranks.length) card.appendChild(el('div', { class: 'live-stats' }, ranks.map(function (x) { return el('div', { class: 'stat' }, [el('strong', { text: String(r.ranks[x[0]]) }), el('span', { text: x[1] + ' rank (class ' + r.class + ')' })]); })));
+    var topics = Object.keys(r.topics || {});
+    if (topics.length > 1) card.appendChild(A.table(['Topic', 'Correct', 'Score'], topics.map(function (t) { var x = r.topics[t]; return [t, x.correct + ' of ' + x.total, x.score + ' / ' + x.max]; })));
+    if (r.sheetReleased) card.appendChild(button('My answers and explanations', function () { openSheet(r.examId); }, 'small secondary'));
+    return card;
+  }
+
+  function explainForm(r) {
+    var text = el('textarea', { rows: '4', maxlength: '4000', placeholder: 'Write your explanation' });
+    var file = el('input', { type: 'file', accept: 'application/pdf,image/png,image/jpeg' });
+    var form = el('form', {}, [el('label', { text: 'Your explanation (until ' + when(r.explainUntil) + ')' }), text, el('label', { text: 'Document (optional, PDF or photo, up to 5 MB)' }), file,
+      el('button', { type: 'submit', class: 'small', text: 'Send explanation' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var f = file.files && file.files[0];
+      var p = f ? new Promise(function (ok, no) {
+        if (f.size > 5 * 1024 * 1024) return no({ message: 'The document is larger than 5 MB' });
+        var fr = new FileReader();
+        fr.onload = function () { ok({ fileName: f.name, base64: String(fr.result).split(',')[1] }); };
+        fr.onerror = function () { no({ message: 'Could not read the file' }); };
+        fr.readAsDataURL(f);
+      }) : Promise.resolve(undefined);
+      p.then(function (doc) { return call('results.explain', { examId: r.examId, text: text.value, document: doc, clientRequestId: rid() }); })
+        .then(function () { message('Your explanation has been sent.'); loadMine(); }).catch(fail);
+    });
+    return form;
+  }
+
+  function openSheet(examId) {
+    var o = $('reportScreen') || document.body.appendChild(el('div', { id: 'reportScreen', class: 'report-screen' }));
+    o.classList.remove('hidden');
+    document.body.classList.add('in-report');
+    clear(o).appendChild(el('p', { class: 'muted', text: 'Loading…' }));
+    call('results.sheet', { examId: examId }).then(function (s) {
+      clear(o);
+      o.appendChild(el('div', { class: 'report-bar no-print' }, [
+        button('← Close', function () { o.classList.add('hidden'); clear(o); document.body.classList.remove('in-report'); }, 'small secondary'),
+        button('Print / save as PDF', function () { window.print(); }, 'small secondary')]));
+      o.appendChild(el('h2', { text: 'My answers and explanations' }));
+      o.appendChild(el('p', { text: s.title + ' · ' + A.me().name }));
+      s.questions.forEach(function (q) {
+        var item = el('div', { class: 'exam-review-item ' + (q.correct ? 'ok' : q.yours ? 'bad' : '') }, [
+          el('strong', { text: 'Question ' + q.no + ' — ' + (q.correct ? 'correct' : q.yours ? 'wrong' : 'not answered') + ' (' + q.marks + ' mark' + (q.marks === 1 ? '' : 's') + ')' })]);
+        if (q.image) item.appendChild(el('img', { class: 'exam-img small', alt: 'Question ' + q.no, src: 'data:' + q.image.mimeType + ';base64,' + q.image.base64 }));
+        if (q.stemHtml) { var st = el('div'); st.innerHTML = q.stemHtml; item.appendChild(st); }
+        if (q.options && q.options.length) item.appendChild(el('ol', { type: 'A' }, q.options.map(function (op) { var li = el('li'); li.innerHTML = op.html; return li; })));
+        item.appendChild(el('p', { text: 'Your answer: ' + (q.yours || '—') + ' · Correct answer: ' + q.key }));
+        if (q.explanationHtml) { var ex = el('div', { class: 'muted' }); ex.innerHTML = q.explanationHtml; item.appendChild(ex); }
+        o.appendChild(item);
+      });
+      if (A.renderMath) A.renderMath(o);
+    }).catch(function (e) { o.classList.add('hidden'); document.body.classList.remove('in-report'); fail(e); });
+  }
+})();
+</script>

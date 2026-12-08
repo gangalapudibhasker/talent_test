@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -129,7 +129,8 @@ const SHEETS = [
     columns: ['exam_id!', 'org_id!', 'exam_code!', 'series_id', 'exam_kind', 'academic_year', 'title_generated', 'title_custom',
       'title_final', 'title_te', 'title_hi', 'title_locked_at:datetime', 'title_locked_by', 'subject', 'classes', 'mode',
       'workflow_template_id', 'security_level', 'exam_file_id', 'activity_file_id', 'drive_folder_id', 'instructions_html',
-      'show_score_after_submit:boolean', 'published_at:datetime', 'published_by'] },
+      'show_score_after_submit:boolean', 'published_at:datetime', 'published_by', 'results_run_id', 'results_published_at:datetime',
+      'results_published_by', 'sheets_released_at:datetime'] },
   { file: 'CORE', name: 'EXAM_DISTRICTS', pk: 'exam_district_id', prefix: 'EXD',
     about: 'Districts activated for an examination',
     columns: ['exam_district_id!', 'org_id!', 'exam_id!', 'district_id!', 'activated_by'] },
@@ -284,18 +285,22 @@ const SHEETS = [
     about: 'Scores per attempt, traceable to a computation run',
     columns: ['result_id!', 'org_id!', 'attempt_id!', 'student_id!', 'exam_id!', 'stage_id', 'correct:number', 'incorrect:number',
       'unanswered:number', 'raw_score:number', 'negative:number', 'final_score:number', 'percentage:number', 'topic_scores:json',
-      'computation_run_id', 'state'] },
+      'computation_run_id', 'state', 'class', 'district_id', 'mandal_id', 'school_id', 'max_score:number', 'section_scores:json',
+      'active_ms:number', 'submitted_at:datetime', 'stage_paper_id'] },
   { file: 'EXAM', name: 'RANKING_RUNS', pk: 'run_id', prefix: 'RUN',
     about: 'Every ranking run with its rules and checksum',
     columns: ['run_id!', 'org_id!', 'exam_id!', 'stage_id', 'rule_set:json', 'started_by', 'started_at:datetime', 'row_count:number',
-      'checksum', 'is_current:boolean'] },
+      'checksum', 'is_current:boolean', 'state', 'provisional:boolean', 'approved_by', 'approved_at:datetime', 'published_by',
+      'published_at:datetime', 'attempt_total:number', 'computed_count:number', 'notes'] },
   { file: 'EXAM', name: 'RANKINGS', pk: 'ranking_id', prefix: 'RNK',
     about: 'Ranks per scope level for each run',
     columns: ['ranking_id!', 'org_id!', 'run_id!', 'exam_id!', 'stage_id', 'student_id!', 'scope_level', 'scope_id', 'rank:number',
-      'tie_break_trace'] },
+      'tie_break_trace', 'attempt_id', 'class', 'final_score:number', 'percentage:number'] },
   { file: 'EXAM', name: 'SHORTLIST', pk: 'shortlist_id', prefix: 'SHL',
     about: 'Candidates shortlisted for the next stage',
-    columns: ['shortlist_id!', 'org_id!', 'exam_id!', 'stage_id', 'student_id!', 'source_run_id', 'rule_applied', 'is_additional:boolean'] },
+    columns: ['shortlist_id!', 'org_id!', 'exam_id!', 'stage_id', 'student_id!', 'source_run_id', 'rule_applied', 'is_additional:boolean',
+      'state', 'attempt_id', 'class', 'district_id', 'rank:number', 'final_score:number', 'percentage:number', 'target_stage_id',
+      'approved_by', 'approved_at:datetime'] },
   { file: 'EXAM', name: 'FINAL_SELECTION', pk: 'selection_id', prefix: 'SEL',
     about: 'Final selections and award categories',
     columns: ['selection_id!', 'org_id!', 'exam_id!', 'student_id!', 'award_category', 'rank:number', 'approved_by',
@@ -305,7 +310,7 @@ const SHEETS = [
     columns: ['hold_id!', 'org_id!', 'exam_id!', 'stage_id', 'attempt_id!', 'student_id!', 'reason_category', 'integrity_flag_ids',
       'evidence_file_ids', 'remarks', 'proposed_by', 'proposed_at:datetime', 'approved_by', 'approved_at:datetime', 'state',
       'notified_at:datetime', 'review_period_days:number', 'explanation_file_ids', 'committee_recommendation', 'decided_by',
-      'decided_at:datetime', 'decision_remarks'] },
+      'decided_at:datetime', 'decision_remarks', 'explanation_text', 'explained_at:datetime', 'district_id'] },
   { file: 'EXAM', name: 'RESPONSE_SHEETS', pk: 'response_sheet_id', prefix: 'RSH',
     about: 'Per-student response sheets with explanations, held until released',
     columns: ['response_sheet_id!', 'org_id!', 'attempt_id!', 'student_id!', 'pdf_file_id', 'includes_explanations:boolean',

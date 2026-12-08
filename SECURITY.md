@@ -98,7 +98,18 @@
   files in the examination's folder and served only to people who may see that attempt.
 - CSV downloads guard against spreadsheet formula injection (cells starting with = + - @ are prefixed).
 
+## Phase 8 additions
+- Results are computed only when every sitting is closed and every answer key in the frozen papers is confirmed.
+- Only the organisation administrator computes, approves and publishes for the whole examination; drafts are
+  visible only to those who compute results. Coordinators and committee members see published merit lists
+  within their scope; students only their own result, after publication.
+- Withholding needs one approval (organisation administrator, or district administrator for their district);
+  committee members can only propose. Decisions belong to the organisation administrator. A withheld student
+  sees a neutral notice with no evidence and nothing about any other student. Student explanation files are
+  checked by content (PDF/PNG/JPEG, 5 MB) and stored as confidential.
+- Runs are never overwritten; each keeps its rules and a checksum of the ranks.
+
 ## Tested
-See `tests/unit/`: 139 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 148 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.
