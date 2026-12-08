@@ -353,6 +353,59 @@ var Db = (function () {
     });
   };
 
+  // ------------------------------------------------------------ archive and reset (Phase 13A) only
+  /** The raw cell values of matching rows, with the sheet header, exactly as stored (for archives). */
+  Table.prototype.rawRows = function (filter) {
+    var rows = this.findWithRow(filter);
+    var header = this._header || this._loadHeader();
+    if (!rows.length) return { header: header.slice(), rows: [] };
+    var sheet = this._sheet();
+    var all = sheet.getRange(1, 1, sheet.getLastRow(), header.length).getValues();
+    return { header: header.slice(), rows: rows.map(function (r) { return all[r.__row - 1]; }) };
+  };
+
+  /**
+   * Removes matching rows by rewriting the rows below the header (append-only logs included).
+   * Used only by an approved reset, after a verified archive. Returns how many rows were removed.
+   */
+  Table.prototype.purge = function (filter) {
+    var self = this;
+    return withLock(function () {
+      self._rows = null;
+      var rows = self._load();
+      var drop = {};
+      rows.forEach(function (r) { if (self._visible(r) && matches(r, filter)) drop[r.__row] = true; });
+      var n = Object.keys(drop).length;
+      if (!n) return 0;
+      var sheet = self._sheet();
+      var header = self._header;
+      var last = sheet.getLastRow();
+      var values = sheet.getRange(2, 1, last - 1, header.length).getValues();
+      var keep = values.filter(function (v, i) { return !drop[i + 2]; });
+      var blank = header.map(function () { return ''; });
+      while (keep.length < values.length) keep.push(blank.slice());
+      sheet.getRange(2, 1, values.length, header.length).setValues(keep);
+      self._rows = null;
+      return n;
+    });
+  };
+
+  /** Appends rows saved by rawRows, matching columns by name (restore). */
+  Table.prototype.restoreRaw = function (savedHeader, rows) {
+    if (!rows.length) return 0;
+    var self = this;
+    return withLock(function () {
+      self._rows = null;
+      var header = self._loadHeader();
+      var idx = header.map(function (h) { return savedHeader.indexOf(h); });
+      var values = rows.map(function (r) { return idx.map(function (i) { return i === -1 || r[i] === undefined || r[i] === null ? '' : r[i]; }); });
+      var sheet = self._sheet();
+      sheet.getRange(sheet.getLastRow() + 1, 1, values.length, header.length).setValues(values);
+      self._rows = null;
+      return values.length;
+    });
+  };
+
   // ------------------------------------------------------------ factories
   function platform() {
     var id = Config.platformFileId();

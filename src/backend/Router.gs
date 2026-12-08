@@ -1090,6 +1090,80 @@ var Router = (function () {
       validate: function (p) { str(p, 'groupId', false, 20); },
       handler: function (ctx) { return WhatsLink.messages(ctx.session, ctx.payload.groupId); }
     },
+    // ------------------------------------------------------------ reports, print and export (Phase 13)
+    'reports.catalogue': {
+      permission: 'EXPORT.RUN',
+      handler: function (ctx) { return Reports.catalogue(ctx.session); }
+    },
+    'reports.exams': {
+      permission: 'EXPORT.RUN',
+      handler: function (ctx) { return Reports.exams(ctx.session); }
+    },
+    'reports.run': {
+      permission: 'EXPORT.RUN',
+      validate: function (p) {
+        str(p, 'report', true, 30); str(p, 'format', true, 5);
+        var f = p.filter || {};
+        if (typeof f !== 'object') throw new AppError('VALIDATION_FAILED', 'filter must be an object');
+        ['examId', 'districtId', 'mandalId', 'schoolId', 'status', 'from', 'to'].forEach(function (k) { str(f, k, false, 30); });
+        str(f, 'class', false, 2); str(f, 'text', false, 60);
+        if (f.ids !== undefined && (!Array.isArray(f.ids) || f.ids.length > 2000)) throw new AppError('VALIDATION_FAILED', 'Choose up to 2000 records');
+      },
+      handler: function (ctx) { return Reports.run(ctx.session, ctx.payload.report, ctx.payload.format, ctx.payload.filter || {}); }
+    },
+    // ------------------------------------------------------------ archive and reset (Phase 13A)
+    'archives.list': {
+      permission: 'ARCHIVE.REQUEST',
+      handler: function (ctx) { return Archives.list(ctx.session); }
+    },
+    'archives.create': {
+      permission: 'ARCHIVE.REQUEST', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Archives.create(ctx.session, ctx.payload.examId); }
+    },
+    'archives.files': {
+      permission: 'ARCHIVE.REQUEST',
+      validate: function (p) { str(p, 'archiveId', true, 20); },
+      handler: function (ctx) { return Archives.files(ctx.session, ctx.payload.archiveId); }
+    },
+    'archives.download': {
+      permission: 'ARCHIVE.REQUEST',
+      validate: function (p) { str(p, 'archiveId', true, 20); str(p, 'driveId', true, 100); },
+      handler: function (ctx) { return Archives.download(ctx.session, ctx.payload.archiveId, ctx.payload.driveId); }
+    },
+    'archives.requestReset': {
+      permission: 'RESET.REQUEST', write: true,
+      validate: function (p) { str(p, 'archiveId', true, 20); },
+      handler: function (ctx) { return Archives.requestReset(ctx.session, ctx.payload.archiveId); }
+    },
+    'platform.resets.pending': {
+      permission: 'PLATFORM.RESET.APPROVE',
+      handler: function () { return Archives.pending(); }
+    },
+    'platform.resets.sendCode': {
+      permission: 'PLATFORM.RESET.APPROVE', write: true,
+      validate: function (p) { str(p, 'resetId', true, 20); },
+      handler: function (ctx) { return Archives.sendCode(ctx.session, ctx.payload.resetId); }
+    },
+    'platform.resets.approve': {
+      permission: 'PLATFORM.RESET.APPROVE', write: true,
+      validate: function (p) { str(p, 'resetId', true, 20); str(p, 'orgCode', true, 10); str(p, 'code', true, 10); },
+      handler: function (ctx) { return Archives.approve(ctx.session, ctx.payload.resetId, ctx.payload.orgCode, ctx.payload.code); }
+    },
+    'platform.resets.reject': {
+      permission: 'PLATFORM.RESET.APPROVE', write: true,
+      validate: function (p) { str(p, 'resetId', true, 20); str(p, 'reason', false, 300); },
+      handler: function (ctx) { return Archives.reject(ctx.session, ctx.payload.resetId, ctx.payload.reason); }
+    },
+    'platform.archives.list': {
+      permission: 'PLATFORM.ARCHIVE.RUN',
+      handler: function () { return Archives.platformList(); }
+    },
+    'platform.archives.restore': {
+      permission: 'PLATFORM.ARCHIVE.RUN', write: true,
+      validate: function (p) { str(p, 'archiveId', true, 20); },
+      handler: function (ctx) { return Archives.restore(ctx.session, ctx.payload.archiveId); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

@@ -96,7 +96,11 @@ var Config = (function () {
     COMMS_DAILY_RESERVE: 10,            // kept back each day for sign-in codes and activation links
     COMMS_MAX_RECIPIENTS: 5000,         // recipients in one prepared batch
     COMMS_MAX_ATTEMPTS: 3,              // tries before a failed email stays failed
-    COMMS_SEND_BUDGET_MS: 25000         // time spent sending in one run
+    COMMS_SEND_BUDGET_MS: 25000,        // time spent sending in one run
+
+    // Archive and reset (Phase 13A)
+    CODE_VERSION: '0.13.0',             // written into every archive manifest
+    RESET_CODE_MINUTES: 10              // validity of the one-time code that approves a reset
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

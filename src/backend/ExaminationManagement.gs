@@ -127,13 +127,14 @@ var Exams = (function () {
 
   function list(session) {
     var o = org(session);
-    return db(session).table('EXAMINATIONS').find(function (e) { return e.status !== 'INACTIVE'; })
+    return db(session).table('EXAMINATIONS').find(function (e) { return e.status !== 'INACTIVE' && e.status !== 'ARCHIVED'; })
       .map(function (e) { return view(e, o); }).reverse();
   }
 
   function require_(session, examId) {
     var e = db(session).table('EXAMINATIONS').get(examId);
     if (!e || e.status === 'INACTIVE') throw new AppError('NOT_FOUND', 'Examination not found');
+    if (e.status === 'ARCHIVED') throw new AppError('ARCHIVED', 'This examination is archived. Its records are in the archive.');
     return e;
   }
 

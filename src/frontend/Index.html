@@ -249,6 +249,7 @@
           <div><button type="submit">Search</button></div>
         </form>
         <p id="stCount" class="muted"></p>
+        <div id="stExport"></div>
         <div id="studentsList"></div>
         <div id="stPager" class="pager"></div>
         <div id="stActions" class="actions hidden">
@@ -412,6 +413,9 @@
       <section id="panelCertificates" class="card panel hidden"></section>
       <section id="panelMyCertificates" class="card panel hidden"></section>
       <section id="panelCommunication" class="card panel hidden"></section>
+      <section id="panelReports" class="card panel hidden"></section>
+      <section id="panelArchive" class="card panel hidden"></section>
+      <section id="panelResets" class="card panel hidden"></section>
 
       <section id="panelAccount" class="card panel hidden">
         <h3>My account</h3>
@@ -469,5 +473,7 @@
   <?!= include('frontend/Interviews') ?>
   <?!= include('frontend/Certificates') ?>
   <?!= include('frontend/Communication') ?>
+  <?!= include('frontend/Reports') ?>
+  <?!= include('frontend/Archive') ?>
 </body>
 </html>

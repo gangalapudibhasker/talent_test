@@ -13,7 +13,7 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews', 'Certificates', 'Communication'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews', 'Certificates', 'Communication', 'Reports', 'Archive'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
   html = html.replace("<?!= include('frontend/Exams') ?>", '');
@@ -23,6 +23,8 @@ function renderPage(vars) {
   html = html.replace("<?!= include('frontend/Interviews') ?>", '');
   html = html.replace("<?!= include('frontend/Certificates') ?>", '');
   html = html.replace("<?!= include('frontend/Communication') ?>", '');
+  html = html.replace("<?!= include('frontend/Reports') ?>", '');
+  html = html.replace("<?!= include('frontend/Archive') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -122,7 +124,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'Certificates', 'Communication', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'Certificates', 'Communication', 'Reports', 'Archive', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -633,5 +635,50 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle(12);
     expect(p.textContent).toContain('results are published');
     expect(Array.from(p.querySelectorAll('a')).map(a => a.textContent)).toEqual(['Open group', 'Share via WhatsApp']);
+  });
+  test('reports: show, print and export a merit list; archive: make a verified archive from the screen', async () => {
+    const { writtenExam } = require('../exam-helpers');
+    const b = writtenExam();
+    const { ctx, admin } = b;
+    const E = b.exam.examId;
+    b.close();
+    const runId = b.compute().data.run.runId;
+    ctx.api('results.approve', { examId: E, runId }, admin);
+    ctx.api('results.publish', { examId: E, runId }, admin);
+    const btn = (root, text) => Array.from(root.querySelectorAll('button')).find(x => x.textContent === text);
+    const choose = (sel, value) => { sel.value = value; sel.dispatchEvent(new sel.ownerDocument.defaultView.Event('change')); };
+
+    const w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', b.orgs.ALPHA.admin.email); type(w, 'password', b.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    btn(w.document.getElementById('homeTabs'), 'Reports').click();
+    await settle(12);
+    const p = w.document.getElementById('panelReports');
+    choose(p.querySelector('select[aria-label="Report"]'), 'results');
+    choose(p.querySelector('select[aria-label="Examination"]'), E);
+    btn(p, 'Show').click();
+    await settle(12);
+    expect(p.textContent).toContain('4 rows');
+    expect(p.querySelector('table').textContent).toContain('ALPHA002 Student');
+    btn(p, 'Print').click();
+    await settle(12);
+    expect(w.printed[w.printed.length - 1]).toContain('Results and merit list');
+    w.URL.createObjectURL = () => 'blob:report';
+    let downloaded = null;
+    w.HTMLAnchorElement.prototype.click = function () { downloaded = this.getAttribute('download'); };
+    btn(p, 'Excel').click();
+    await settle(12);
+    expect(downloaded).toMatch(/^results-.*\.xlsx$/);
+
+    btn(w.document.getElementById('homeTabs'), 'Archive').click();
+    await settle(12);
+    const ap = w.document.getElementById('panelArchive');
+    btn(ap, 'Make archive').click();
+    await settle(30);
+    expect(ap.textContent).toContain('✓ Verified');
+    expect(btn(ap, 'Request reset')).toBeTruthy();
   });
 });

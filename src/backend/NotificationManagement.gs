@@ -134,6 +134,7 @@ var Comms = (function () {
   function examCtx(d, orgId, examId) {
     var exam = d.table('EXAMINATIONS').get(examId);
     if (!exam) throw new AppError('NOT_FOUND', 'Examination not found');
+    if (exam.status === 'ARCHIVED') throw new AppError('ARCHIVED', 'This examination is archived');
     return { exam: exam, ex: exam.exam_file_id ? Db.examFiles(orgId, exam.exam_file_id, exam.activity_file_id) : null };
   }
 
@@ -644,7 +645,7 @@ var Comms = (function () {
   function exams(session) {
     var d = Db.forOrg(session.orgId);
     var org = Db.platform().table('ORGANIZATIONS').get(session.orgId);
-    return d.table('EXAMINATIONS').find(function (e) { return e.status !== 'INACTIVE'; }).reverse().map(function (e) {
+    return d.table('EXAMINATIONS').find(function (e) { return e.status !== 'INACTIVE' && e.status !== 'ARCHIVED'; }).reverse().map(function (e) {
       return { examId: e.exam_id, examCode: e.exam_code, title: Titles.effective(e, org), resultsPublished: !!e.results_published_at };
     });
   }

@@ -22,6 +22,7 @@
     return e;
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
+  function A() { return window.App || {}; }
   function message(text, isError) {
     var m = $('globalMessage');
     m.textContent = text;
@@ -511,6 +512,10 @@
     var box = clear($('studentsList'));
     call('students.search', { text: $('stText').value.trim(), class: $('stClass').value, status: $('stStatus').value, offset: offset, limit: stState.limit })
       .then(function (res) {
+        if (can('EXPORT.RUN') && A().exportBar) clear($('stExport')).appendChild(A().exportBar('students', function () {
+          var sel = Object.keys(stState.selected);
+          return { text: $('stText').value.trim() || undefined, class: $('stClass').value || undefined, status: $('stStatus').value || undefined, ids: sel.length ? sel : undefined };
+        }));
         $('stCount').textContent = res.total + ' student' + (res.total === 1 ? '' : 's') + (res.total > res.limit ? ' · showing ' + (res.offset + 1) + '–' + Math.min(res.offset + res.limit, res.total) : '');
         var selectable = can('STUDENT.VERIFY') || can('STUDENT.REGISTER');
         box.appendChild(table((selectable ? [''] : []).concat(['Reg. no.', 'Name', 'Class', 'School', 'Guardian', 'Guide teacher', 'Status']), res.students.map(function (st) {

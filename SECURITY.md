@@ -149,7 +149,18 @@
   and never repeated automatically. Daily quota minus a reserve is respected.
 - No WhatsApp API is called; sharing is done by an administrator and recorded as such.
 
+## Phase 13 additions
+- Every export needs EXPORT.RUN and the report's own permission; rows follow the caller's area; parents' contact
+  details need EXPORT.CONTACTS; every export is audited. CSV cells that could start a formula are neutralised.
+- Archives live in a folder owned by the platform account and shared with nobody; downloads from an archive go
+  through the platform and only for files listed in that archive's manifest, for its own organisation.
+- A reset needs a verified archive, no change since the archive, a request by the organisation administrator and
+  approval by a different person, the platform administrator, who types the organisation code and a one-time
+  emailed code (stored only as a hash, valid 10 minutes). The archive is re-verified before anything is cleared.
+- Reset never touches the platform file, the verification index, students, users or the audit trail.
+- Restore in place refuses to run if any live data exists for that examination.
+
 ## Tested
-See `tests/unit/`: 176 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 181 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

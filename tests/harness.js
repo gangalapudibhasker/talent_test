@@ -91,7 +91,12 @@ function makeServices(options) {
   function makeBlob(bytes, mime, name) {
     const b = typeof bytes === 'string' ? Array.from(Buffer.from(bytes, 'utf8')).map(x => (x > 127 ? x - 256 : x)) : Array.from(bytes);
     return { getBytes: () => b.slice(), getContentType: () => mime, getName: () => name || 'blob', setName: (n) => { name = n; },
-      getDataAsString: () => Buffer.from(b.map(x => (x < 0 ? x + 256 : x))).toString('utf8') };
+      getDataAsString: () => Buffer.from(b.map(x => (x < 0 ? x + 256 : x))).toString('utf8'),
+      getAs: (target) => {
+        if (mime !== 'text/html' || target !== 'application/pdf') throw new Error('Blob.getAs only faked for HTML to PDF');
+        const text = Buffer.from(b.map(x => (x < 0 ? x + 256 : x))).toString('utf8').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
+        return makeBlob('%PDF-1.4 from html ' + text, 'application/pdf', String(name || 'file').replace(/\.html$/, '') + '.pdf');
+      } };
   }
 
   // ---------------------------------------------------------------- Drive
@@ -110,7 +115,8 @@ function makeServices(options) {
         files.set(r.id, r);
         return fileObj(r);
       },
-      setTrashed: (t) => { rec.trashed = t; }
+      setTrashed: (t) => { rec.trashed = t; },
+      moveTo: (folder) => { rec.parent = folder.getId(); }
     };
   }
   function fileObj(rec) {

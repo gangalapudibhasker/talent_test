@@ -1,0 +1,107 @@
+<script>
+/**
+ * Archive and reset (Phase 13A).
+ *   Organisation administrator: archive an examination, see whether the archive verified, download its files,
+ *   request a reset.
+ *   Platform administrator: approve (organisation code + emailed one-time code) or reject reset requests;
+ *   restore an archived examination in place.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function when(iso) { return iso ? new Date(iso).toLocaleString() : ''; }
+
+  A.registerPanel({ id: 'panelArchive', label: 'Archive', perm: 'ARCHIVE.REQUEST', load: load });
+
+  function load() {
+    var p = clear($('panelArchive'));
+    p.appendChild(el('h3', { text: 'Archive and reset' }));
+    p.appendChild(el('p', { class: 'muted', text: 'An archive is a complete, checked copy of one examination in Google Drive: answers, activity, results, ' +
+      'certificates, emails and files. After a verified archive you can ask for a reset, which clears that examination from the live files ' +
+      'so the next examination starts clean. Students and settings stay; certificate QR codes keep working. The platform administrator approves every reset.' }));
+    var box = el('div');
+    p.appendChild(box);
+    call('archives.list').then(function (r) { draw(box, r); }).catch(fail);
+  }
+
+  function draw(box, r) {
+    clear(box);
+    box.appendChild(el('h4', { text: 'Examinations' }));
+    box.appendChild(A.table(['Examination', 'State', ''], r.exams.map(function (e) {
+      return [e.examCode + ' · ' + e.title, e.archived ? 'Archived and reset' : 'Live', e.archived ? '' : button('Make archive', function (ev) {
+        if (!A.confirmAction('Make a complete archive of ' + e.examCode + '? This does not change any live data. It may take a few minutes.')) return;
+        ev.target.disabled = true;
+        call('archives.create', { examId: e.examId, clientRequestId: rid() }).then(function (a) {
+          message(a.verified ? 'Archive made and verified.' : 'Archive made but NOT verified: ' + a.problems.join('; '), !a.verified);
+          load();
+        }).catch(fail).then(function () { ev.target.disabled = false; });
+      }, 'small secondary')];
+    })));
+    box.appendChild(el('h4', { text: 'Archives' }));
+    if (!r.archives.length) { box.appendChild(el('p', { class: 'muted', text: 'No archives yet.' })); return; }
+    var detail = el('div');
+    box.appendChild(A.table(['Made', 'Examination', 'Checked', 'Rows', 'Reset', ''], r.archives.map(function (a) {
+      var rows = Object.keys(a.rowCounts).reduce(function (s, k) { return s + Number(a.rowCounts[k] || 0); }, 0);
+      var acts = [button('Files', function () { files(detail, a); }, 'small secondary')];
+      if (a.verified && !a.reset && A.can('RESET.REQUEST') && a.examStatus !== 'ARCHIVED') acts.push(button('Request reset', function () {
+        if (!A.confirmAction('Ask the platform administrator to reset ' + a.examCode + '? After the reset its live data is cleared; the archive keeps everything.')) return;
+        call('archives.requestReset', { archiveId: a.archiveId, clientRequestId: rid() }).then(function () { message('Reset requested. The platform administrator will approve it.'); load(); }).catch(fail);
+      }, 'small danger'));
+      return [when(a.createdAt), a.examCode + ' · ' + a.title, a.verified ? '✓ Verified' : '✗ Not verified' + (a.problems.length ? ': ' + a.problems.slice(0, 2).join('; ') : ''),
+        String(rows), a.reset ? { REQUESTED: 'Requested', DONE: 'Done ' + when(a.reset.executedAt), REJECTED: 'Rejected' }[a.reset.state] : '', el('div', {}, acts)];
+    })));
+    box.appendChild(detail);
+  }
+
+  function files(box, a) {
+    call('archives.files', { archiveId: a.archiveId }).then(function (r) {
+      clear(box).appendChild(el('h4', { text: 'Files in the archive of ' + r.examCode + ' (made with version ' + r.codeVersion + ')' }));
+      box.appendChild(A.table(['File', ''], r.files.map(function (f) {
+        return [f.name, button('Download', function () { call('archives.download', { archiveId: a.archiveId, driveId: f.driveId }).then(A.saveFile).catch(fail); }, 'small secondary')];
+      })));
+    }).catch(fail);
+  }
+
+  // ================================================================== platform administrator
+  A.registerPanel({ id: 'panelResets', label: 'Archives & resets', perm: 'PLATFORM.RESET.APPROVE', load: loadResets });
+  function loadResets() {
+    var p = clear($('panelResets'));
+    p.appendChild(el('h3', { text: 'Reset requests' }));
+    var list = el('div'), archives = el('div');
+    p.appendChild(list); p.appendChild(el('h3', { text: 'Archives' })); p.appendChild(archives);
+    call('platform.resets.pending').then(function (rows) {
+      if (!rows.length) { list.appendChild(el('p', { class: 'muted', text: 'No requests waiting.' })); return; }
+      rows.forEach(function (r) {
+        var orgCode = el('input', { maxlength: '10', placeholder: 'Type the organisation code' }), code = el('input', { maxlength: '10', placeholder: 'One-time code from your email' });
+        var reason = el('input', { maxlength: '300', placeholder: 'Reason (to reject)' });
+        list.appendChild(el('div', { class: 'card' }, [
+          el('strong', { text: r.orgCode + ' · ' + r.orgName }),
+          el('p', { text: 'Reset examination ' + r.examId + ' · archive ' + (r.verified ? 'verified' : 'NOT verified') + ' · requested ' + when(r.requestedAt) }),
+          el('div', { class: 'actions' }, [button('Email me a code', function () {
+            call('platform.resets.sendCode', { resetId: r.resetId, clientRequestId: rid() }).then(function (x) { message('Code sent; valid for ' + x.minutes + ' minutes.'); }).catch(fail);
+          }, 'small secondary'), orgCode, code, button('Approve and reset', function () {
+            if (!A.confirmAction('Reset this examination now? Its live data will be cleared. The verified archive keeps everything.')) return;
+            call('platform.resets.approve', { resetId: r.resetId, orgCode: orgCode.value, code: code.value, clientRequestId: rid() }).then(function (x) { message('Reset done. Rows cleared: ' + Object.keys(x.removed).reduce(function (n, k) { return n + x.removed[k]; }, 0) + '.'); loadResets(); })
+              .catch(fail);
+          }, 'small danger')]),
+          el('div', { class: 'actions' }, [reason, button('Reject', function () {
+            call('platform.resets.reject', { resetId: r.resetId, reason: reason.value, clientRequestId: rid() }).then(function () { message('Rejected.'); loadResets(); }).catch(fail);
+          }, 'small secondary')])]));
+      });
+    }).catch(fail);
+    call('platform.archives.list').then(function (rows) {
+      archives.appendChild(A.table(['Made', 'Organisation', 'Examination', 'Checked', 'Reset', ''], rows.map(function (a) {
+        return [when(a.createdAt), a.orgCode, a.examId, a.verified ? '✓' : '✗', a.resetId ? 'Yes' : '', a.resetId ? button('Restore in place', function () {
+          if (!A.confirmAction('Restore this examination under its original IDs? Allowed only when it has no live data.')) return;
+          call('platform.archives.restore', { archiveId: a.archiveId, clientRequestId: rid() }).then(function (x) {
+            message(x.identical ? 'Restored. Every checksum matches the archive.' : 'Restored with differences: ' + x.problems.join('; '), !x.identical);
+          }).catch(fail);
+        }, 'small secondary') : ''];
+      })));
+    }).catch(fail);
+  }
+})();
+</script>

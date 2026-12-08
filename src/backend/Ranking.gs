@@ -405,7 +405,7 @@ var Ranking = (function () {
   function mine(session) {
     var d = Db.forOrg(session.orgId);
     var org = Db.platform().table('ORGANIZATIONS').get(session.orgId);
-    var exams = d.table('EXAMINATIONS').find(function (e) { return !!e.results_published_at && !!e.results_run_id; });
+    var exams = d.table('EXAMINATIONS').find(function (e) { return !!e.results_published_at && !!e.results_run_id && !!e.exam_file_id && e.status !== 'ARCHIVED'; });
     var out = [];
     exams.forEach(function (e) {
       var ex = Db.examFiles(session.orgId, e.exam_file_id, e.activity_file_id);

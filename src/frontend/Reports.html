@@ -1,0 +1,86 @@
+<script>
+/**
+ * Reports, printing and exporting (Phase 13).
+ *   A.exportBar(report, filterFn)  the shared row of Print / PDF / Excel / CSV buttons used on many screens.
+ *   A.printReport(r)               prints a report table through the page's print area (Save as PDF keeps Telugu).
+ *   Reports panel                  every report the user may run, with filters and a preview.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message;
+
+  function bytes(b64) { var bin = atob(b64), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  function save(file) {
+    var a = el('a', { href: URL.createObjectURL(new Blob([bytes(file.base64)], { type: file.mimeType })), download: file.fileName || 'download' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function printReport(r) {
+    var area = clear($('printArea'));
+    area.appendChild(el('h2', { text: r.organisation }));
+    area.appendChild(el('h3', { text: r.title + (r.subtitle ? ' – ' + r.subtitle : '') }));
+    area.appendChild(A.table(r.columns, r.rows.map(function (row) { return row.map(function (v) { return String(v); }); })));
+    area.appendChild(el('p', { class: 'muted', text: r.rows.length + ' rows · ' + new Date(r.generatedAt).toLocaleString() }));
+    window.print();
+  }
+
+  /** Print / PDF / Excel / CSV for one report. filterFn returns the current filter (may include ids for selected rows). */
+  function exportBar(report, filterFn) {
+    var run = function (format) {
+      return function () {
+        var f = filterFn ? filterFn() : {};
+        if (f === null) return;
+        call('reports.run', { report: report, format: format, filter: f }).then(function (r) {
+          if (format === 'JSON') printReport(r); else { save(r); message(r.rows + ' rows exported.'); }
+        }).catch(function (e) { message(e.message, true); });
+      };
+    };
+    return el('div', { class: 'actions export-bar' }, [
+      el('button', { type: 'button', class: 'small secondary', text: 'Print', onclick: run('JSON') }),
+      el('button', { type: 'button', class: 'small secondary', text: 'PDF', onclick: run('PDF') }),
+      el('button', { type: 'button', class: 'small secondary', text: 'Excel', onclick: run('XLSX') }),
+      el('button', { type: 'button', class: 'small secondary', text: 'CSV', onclick: run('CSV') })]);
+  }
+  A.exportBar = exportBar;
+  A.printReport = printReport;
+  A.saveFile = save;
+
+  A.registerPanel({ id: 'panelReports', label: 'Reports', perm: 'EXPORT.RUN', load: function () {
+    var p = clear($('panelReports'));
+    p.appendChild(el('h3', { text: 'Reports, print and export' }));
+    var report = el('select', { 'aria-label': 'Report' }), exam = el('select', { 'aria-label': 'Examination' }), cls = el('select', { 'aria-label': 'Class' });
+    var text = el('input', { maxlength: '60', placeholder: 'Name or registration number (students)' });
+    var from = el('input', { type: 'date', 'aria-label': 'From' }), to = el('input', { type: 'date', 'aria-label': 'To' });
+    cls.appendChild(el('option', { value: '', text: 'All classes' })); A.fillClasses(cls);
+    var preview = el('div'), cat = [];
+    var row = function (label, input) { return el('div', {}, [el('label', { text: label }), input]); };
+    p.appendChild(el('div', { class: 'grid' }, [row('Report', report), row('Examination', exam), row('Class', cls), row('Search', text), row('From (audit)', from), row('To (audit)', to)]));
+    function filter() {
+      var r = cat.filter(function (x) { return x.id === report.value; })[0];
+      if (!r) { message('Choose a report.', true); return null; }
+      if (r.needsExam && !exam.value) { message('Choose the examination.', true); return null; }
+      return { examId: exam.value || undefined, class: cls.value || undefined, text: text.value.trim() || undefined, from: from.value || undefined, to: to.value || undefined };
+    }
+    var bar = el('div');
+    p.appendChild(el('div', { class: 'actions' }, [el('button', { type: 'button', class: 'small', text: 'Show', onclick: show }), bar]));
+    p.appendChild(preview);
+    report.addEventListener('change', function () { clear(bar).appendChild(exportBar(report.value, filter)); clear(preview); });
+    Promise.all([call('reports.catalogue'), call('reports.exams')]).then(function (r) {
+      cat = r[0];
+      cat.forEach(function (x) { report.appendChild(el('option', { value: x.id, text: x.title + (x.needsExam ? ' (examination)' : '') })); });
+      exam.appendChild(el('option', { value: '', text: 'No examination' }));
+      r[1].forEach(function (e) { exam.appendChild(el('option', { value: e.examId, text: e.examCode + ' · ' + e.title })); });
+      clear(bar).appendChild(exportBar(report.value, filter));
+    }).catch(function (e) { message(e.message, true); });
+    function show() {
+      var f = filter();
+      if (!f) return;
+      call('reports.run', { report: report.value, format: 'JSON', filter: f }).then(function (r) {
+        clear(preview).appendChild(el('p', { class: 'muted', text: r.rows.length + ' rows' + (r.rows.length > 200 ? ' (first 200 shown; print or export for all)' : '') }));
+        preview.appendChild(A.table(r.columns, r.rows.slice(0, 200).map(function (x) { return x.map(String); })));
+      }).catch(function (e) { message(e.message, true); });
+    }
+  } });
+})();
+</script>

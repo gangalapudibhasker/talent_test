@@ -84,6 +84,12 @@
     var pick = el('select', { 'aria-label': 'Examination' });
     var out = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
     box.appendChild(el('div', { class: 'actions' }, [pick])); box.appendChild(out);
+    if (A.can('EXPORT.RUN')) {
+      box.appendChild(el('h4', { text: 'Email log' }));
+      box.appendChild(A.exportBar('notifications', function () { return { examId: pick.value || undefined }; }));
+      box.appendChild(el('h4', { text: 'Failed emails' }));
+      box.appendChild(A.exportBar('emailFailures', function () { return {}; }));
+    }
     exams().then(function (xs) { options(pick, xs.map(function (e) { return [e.examId, e.examCode + ' · ' + e.title]; }), 'All examinations'); }).catch(fail);
     pick.addEventListener('change', draw);
     draw();
