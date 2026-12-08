@@ -308,7 +308,34 @@ function makeServices(options) {
   };
   const logs = [];
   const Logger = { log: (m) => logs.push(String(m)) };
-  const HtmlService = { XFrameOptionsMode: { DEFAULT: 'DEFAULT' } };
+  // A small stand-in for HtmlService templates: <?= x ?> (escaped), <?!= x ?> (raw) and <? code ?>.
+  const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const HtmlService = {
+    XFrameOptionsMode: { DEFAULT: 'DEFAULT' },
+    createTemplateFromFile: (name) => {
+      const src = require('fs').readFileSync(require('path').resolve(__dirname, '../src', name + '.html'), 'utf8');
+      const tpl = {};
+      tpl.evaluate = () => {
+        let code = 'let __o = "";\n';
+        const re = /<\?(!?=)?([\s\S]*?)\?>/g;
+        let last = 0, m;
+        while ((m = re.exec(src))) {
+          code += '__o += ' + JSON.stringify(src.slice(last, m.index)) + ';\n';
+          if (m[1] === '=') code += '__o += __esc(' + m[2] + ');\n';
+          else if (m[1] === '!=') code += '__o += String(' + m[2] + ');\n';
+          else code += m[2] + '\n';
+          last = re.lastIndex;
+        }
+        code += '__o += ' + JSON.stringify(src.slice(last)) + '; return __o;';
+        const vars = Object.assign({}, tpl);
+        delete vars.evaluate;
+        const html = new Function('__v', '__esc', 'with (__v) {' + code + '}')(vars, esc);
+        const out = { getContent: () => html, setTitle: () => out, addMetaTag: () => out, setXFrameOptionsMode: () => out };
+        return out;
+      };
+      return tpl;
+    }
+  };
 
   return {
     globals: { SpreadsheetApp, DriveApp, Drive, SlidesApp, Slides, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },

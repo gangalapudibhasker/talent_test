@@ -60,9 +60,11 @@ var ResultHolds = (function () {
     var t = c.ex.table('RESULT_HOLDS');
     var cur = openHold(c, attemptId);
     if (cur && cur.state !== 'PROPOSED') throw new AppError('INVALID_STATE', 'This result is already ' + cur.state.toLowerCase());
-    if (cur) return view(t.update(cur.hold_id, Object.assign(data, { state: 'WITHHELD', approved_by: session.userId, approved_at: now }), session.userId));
-    return view(t.insert(Object.assign(data, { exam_id: examId, stage_id: a.stage_id, attempt_id: attemptId, student_id: a.student_id, district_id: a.district_id,
-      proposed_by: session.userId, proposed_at: now, approved_by: session.userId, approved_at: now, state: 'WITHHELD' }), session.userId));
+    var saved = cur ? t.update(cur.hold_id, Object.assign(data, { state: 'WITHHELD', approved_by: session.userId, approved_at: now }), session.userId) :
+      t.insert(Object.assign(data, { exam_id: examId, stage_id: a.stage_id, attempt_id: attemptId, student_id: a.student_id, district_id: a.district_id,
+        proposed_by: session.userId, proposed_at: now, approved_by: session.userId, approved_at: now, state: 'WITHHELD' }), session.userId);
+    CertificateVerification.onHold(session.orgId, examId, a.student_id, 'WITHHELD', session.userId);
+    return view(saved);
   }
 
   /** A committee member proposes withholding; an administrator then approves or rejects. */
@@ -86,7 +88,9 @@ var ResultHolds = (function () {
     var c = ctx(session, examId);
     var h = load(session, c, holdId);
     if (h.state !== 'PROPOSED') throw new AppError('INVALID_STATE', 'Only a proposal can be approved');
-    return view(c.ex.table('RESULT_HOLDS').update(holdId, { state: 'WITHHELD', approved_by: session.userId, approved_at: Utils.nowIso() }, session.userId));
+    var saved = c.ex.table('RESULT_HOLDS').update(holdId, { state: 'WITHHELD', approved_by: session.userId, approved_at: Utils.nowIso() }, session.userId);
+    CertificateVerification.onHold(session.orgId, examId, h.student_id, 'WITHHELD', session.userId);
+    return view(saved);
   }
 
   function reject(session, examId, holdId, remarks) {
@@ -116,6 +120,7 @@ var ResultHolds = (function () {
       patch = { state: decision, decided_by: session.userId, decided_at: Utils.nowIso(), decision_remarks: remarks, committee_recommendation: rec ? rec.recommendation : '' };
     }
     var out = c.ex.table('RESULT_HOLDS').update(holdId, patch, session.userId);
+    CertificateVerification.onHold(session.orgId, examId, h.student_id, patch.state, session.userId);
     var runs = c.ex.table('RANKING_RUNS');
     var current = runs.findOne({ exam_id: examId, is_current: true });
     if (current && patch.state === 'CLEARED') {

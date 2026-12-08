@@ -946,6 +946,22 @@ var Router = (function () {
       validate: function (p) { str(p, 'certificateId', true, 20); },
       handler: function (ctx) { return Certificates.download(ctx.session, ctx.payload.certificateId); }
     },
+    // ------------------------------------------------------------ certificate verification (Phase 11)
+    'certs.revoke': {
+      permission: 'CERT.REVOKE', write: true,
+      validate: function (p) { str(p, 'certificateId', true, 20); str(p, 'reason', true, 500); },
+      handler: function (ctx) { return CertificateVerification.revoke(ctx.session, ctx.payload.certificateId, ctx.payload.reason); }
+    },
+    'certs.reissue': {
+      permission: 'CERT.REVOKE', write: true,
+      validate: function (p) { str(p, 'certificateId', true, 20); str(p, 'reason', true, 500); },
+      handler: function (ctx) { return CertificateVerification.reissue(ctx.session, ctx.payload.certificateId, ctx.payload.reason); }
+    },
+    'certs.history': {
+      permission: 'CERT.DOWNLOAD',
+      validate: function (p) { str(p, 'certificateId', true, 20); },
+      handler: function (ctx) { return CertificateVerification.history(ctx.session, ctx.payload.certificateId); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

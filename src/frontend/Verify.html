@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Telugu", sans-serif; margin: 0; background: #f4f6f9; color: #1f2937; }
+    main { max-width: 560px; margin: 32px auto; padding: 0 16px; }
+    .card { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 20px 22px; margin-bottom: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .muted { color: #5f6b7a; font-size: 14px; }
+    .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; margin: 8px 0 12px; }
+    .ok { background: #e6f4ea; color: #137333; }
+    .warn { background: #fff6e0; color: #8a5a00; }
+    .bad { background: #fce8e6; color: #b3261e; }
+    dl { display: grid; grid-template-columns: 11em 1fr; gap: 8px 12px; margin: 0; }
+    dt { color: #5f6b7a; }
+    dd { margin: 0; font-weight: 600; word-break: break-word; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #c9d2dc; border-radius: 6px; }
+    button { padding: 10px 16px; font-size: 16px; border: 0; border-radius: 6px; background: #1a4f8b; color: #fff; cursor: pointer; }
+    @media (max-width: 480px) { dl { grid-template-columns: 1fr; } dt { margin-top: 6px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Certificate verification</h1>
+    <p class="muted"><?= appName ?></p>
+    <? if (result.found) { ?>
+      <? if (result.valid) { ?>
+        <span class="badge ok">✓ <?= result.verification ?></span>
+      <? } else if (result.verification === 'Under verification') { ?>
+        <span class="badge warn"><?= result.verification ?></span>
+      <? } else { ?>
+        <span class="badge bad">✗ <?= result.verification ?></span>
+      <? } ?>
+      <dl>
+        <dt>Certificate number</dt><dd><?= result.certificateNo ?></dd>
+        <dt>Student</dt><dd><?= result.studentName ?></dd>
+        <dt>Examination</dt><dd><?= result.examTitle ?></dd>
+        <dt>Level</dt><dd><?= result.level ?></dd>
+        <dt>Award</dt><dd><?= result.award ?></dd>
+        <dt>Issued by</dt><dd><?= result.issuedBy ?></dd>
+        <dt>Issue status</dt><dd><?= result.issueStatus ?></dd>
+        <dt>Verification</dt><dd><?= result.verification ?></dd>
+      </dl>
+    <? } else if (result.limited) { ?>
+      <p class="badge warn">Too many checks just now. Please try again later.</p>
+    <? } else if (result.error) { ?>
+      <p class="badge warn">The check could not be completed. Please try again.</p>
+    <? } else if (!result.empty) { ?>
+      <p class="badge bad">No certificate matches this code or number.</p>
+      <p class="muted">Check the number printed on the certificate, or scan its QR code again.</p>
+    <? } else { ?>
+      <p class="muted">Scan the QR code on a certificate, or type its certificate number below.</p>
+    <? } ?>
+  </div>
+  <div class="card">
+    <form method="get" action="<?= selfUrl ?>">
+      <input type="hidden" name="page" value="verify">
+      <input name="no" maxlength="40" placeholder="Certificate number, e.g. ABC-ORG-T0001-000001" value="<?= query ?>" aria-label="Certificate number" autocomplete="off">
+      <button type="submit">Check</button>
+    </form>
+  </div>
+  <p class="muted">This page shows only what is needed to confirm a certificate. It never shows marks, schools or contact details.</p>
+</main>
+</body>
+</html>

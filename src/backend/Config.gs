@@ -84,7 +84,11 @@ var Config = (function () {
     CERT_RENDER_BATCH: 15,              // certificates rendered per "Generate PDFs" call (each takes a few seconds)
     CERT_ZIP_MAX: 50,                   // certificates in one ZIP download
     CERT_MAX_SIGNATORIES: 3,
-    CERT_LEVEL_TEXT: { ORG: 'State level', DISTRICT: 'District level' }   // wording printed for each level
+    CERT_LEVEL_TEXT: { ORG: 'State level', DISTRICT: 'District level' },  // wording printed for each level
+
+    // Public certificate verification (Phase 11)
+    VERIFY_PER_MINUTE: 300,             // checks per minute across the whole platform
+    VERIFY_PER_NUMBER_HOUR: 30          // checks of one certificate number or QR token per hour
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

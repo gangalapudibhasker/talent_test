@@ -308,7 +308,7 @@ var Certificates = (function () {
       return !text || String(s.name).toLowerCase().indexOf(text) !== -1 || String(s.registration_number).toLowerCase().indexOf(text) !== -1 ||
         String(r.certificate_no || '').toLowerCase().indexOf(text) !== -1;
     });
-    return { total: rows.length, rows: rows.slice(0, 500).map(function (r) { return view(r, n); }) };
+    return { total: rows.length, rows: rows.slice(0, 500).map(function (r) { return view(r, n); }), verifyUrl: Config.webAppUrl() + '?page=verify' };
   }
 
   function pdfOf(c, r) {

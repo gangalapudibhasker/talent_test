@@ -127,7 +127,16 @@
   content (PNG/JPEG, under 1 MB).
 - The QR library is the MIT-licensed qrcode-generator by Kazuhiko Arase (src/backend/QrCode.gs, header kept).
 
+## Phase 11 additions
+- The public page is rendered on the server (`?page=verify`); it shows only the eight public fields from the
+  platform verification index and never the registration number, school, marks, rank or the private reason.
+- The page accepts the random QR token (only its hash is looked up) or a certificate number. Checks are limited
+  (300 a minute overall, 30 an hour for the same number) and each is logged.
+- All text is escaped by the template. Revoke and reissue need CERT.REVOKE (organisation administrator), a
+  reason, and are recorded; a revoked or superseded certificate cannot be downloaded.
+- Withholding a result suspends its certificates at once; nothing is deleted, so clearing restores them.
+
 ## Tested
-See `tests/unit/`: 161 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 167 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

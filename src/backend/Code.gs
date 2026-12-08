@@ -5,6 +5,8 @@
 
 /** Serves the single-page app. ?org=<code> opens with that organisation's branding. */
 function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (p.page === 'verify') return verifyPage_(p);
   var t = HtmlService.createTemplateFromFile('frontend/Index');
   var orgCode = e && e.parameter && e.parameter.org ? String(e.parameter.org).replace(/[^A-Za-z0-9]/g, '').substring(0, 10) : '';
   t.orgCode = orgCode;
@@ -30,3 +32,17 @@ function include(name) {
   if (allowed.indexOf(name) === -1) return '';
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }
+
+/** The public certificate check: server-rendered, no login, no browser script needed. */
+function verifyPage_(p) {
+  var t = HtmlService.createTemplateFromFile('frontend/Verify');
+  var result;
+  try { result = CertificateVerification.lookup({ t: p.t, no: p.no }); } catch (err) { result = { found: false, error: true }; }
+  t.result = result;
+  t.query = String(p.no || '').substring(0, 40);
+  t.appName = Config.get('APP_NAME');
+  t.selfUrl = Config.webAppUrl();
+  return t.evaluate().setTitle('Certificate verification').addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+

@@ -43,6 +43,33 @@ after an examination is archived or reset. The public verification page comes in
 - Staff: **Find and download** — one PDF, or tick up to 50 for a ZIP. Each person sees only their own area.
 - Students: **My certificates** — their own issued certificates.
 
+## Checking a certificate (anyone)
+
+The QR code opens the platform's public page (web app address followed by `?page=verify`). Anyone can also
+open that page and type the certificate number. The page shows only: certificate number, student name,
+examination, level, award, organisation, date of issue and status. It never shows the registration number,
+school, marks or rank.
+
+| Status shown | Meaning |
+|---|---|
+| ✓ Valid | Issued and in force |
+| Under verification | The student's result is withheld; it returns to Valid if cleared |
+| ✗ Revoked | Withdrawn by the organisation (the reason is kept privately) |
+| Superseded by a corrected certificate | A corrected copy with a new number replaced it |
+
+Repeated checks are limited (30 an hour for one number) to stop guessing.
+
+## Revoke and reissue (organisation administrator)
+
+In **Find and download**, choose status **All**, press **History** on a certificate:
+- **Reissue corrected copy** — first correct the student's details, then reissue. A new number is given, the
+  PDF is made again, and the old number shows *Superseded*. Both are linked in the history.
+- **Revoke** — with a reason. The public page shows *Revoked*; downloads stop. This cannot be undone.
+- History also shows how many times the certificate was checked publicly.
+
+Withheld results: certificates are suspended automatically, restored when the hold is cleared, revoked when
+the result is cancelled. Batches not yet issued for that student are rejected.
+
 ## Speed and limits
 
 Rendering reuses one working presentation per press, so a batch does not create hundreds of presentations

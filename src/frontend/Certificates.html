@@ -134,25 +134,55 @@
 
   function drawFind(box, examId) {
     var text = el('input', { maxlength: '60', placeholder: 'Name, registration number or certificate number' });
-    var list = el('div');
+    var status = el('select', { 'aria-label': 'Status' }, [el('option', { value: 'ISSUED', text: 'Valid' }), el('option', { value: '', text: 'All' }),
+      el('option', { value: 'SUSPENDED', text: 'Suspended' }), el('option', { value: 'REVOKED', text: 'Revoked' }), el('option', { value: 'SUPERSEDED', text: 'Replaced' })]);
+    var list = el('div'), info = el('p', { class: 'muted' }), detail = el('div');
     var chosen = {};
-    var form = el('form', { class: 'actions' }, [text, el('button', { type: 'submit', class: 'small', text: 'Find' }),
+    var form = el('form', { class: 'actions' }, [text, status, el('button', { type: 'submit', class: 'small', text: 'Find' }),
       button('Download chosen as ZIP', function () {
         var ids = Object.keys(chosen);
         if (!ids.length) return message('Tick the certificates to download', true);
         call('certs.zip', { examId: examId, certificateIds: ids }).then(save).catch(fail);
       }, 'small secondary')]);
     form.addEventListener('submit', function (ev) { ev.preventDefault(); search(); });
-    box.appendChild(form); box.appendChild(list);
+    box.appendChild(form); box.appendChild(info); box.appendChild(detail); box.appendChild(list);
+    status.addEventListener('change', search);
     function search() {
       chosen = {};
-      call('certs.list', { examId: examId, text: text.value.trim(), status: 'ISSUED' }).then(function (r) {
-        clear(list).appendChild(A.table(['', 'Certificate no.', 'Reg. no.', 'Name', 'Class', 'School', 'Award', ''], r.rows.map(function (c) {
-          return [el('input', { type: 'checkbox', 'aria-label': 'Choose ' + c.certificateNo, onchange: function (ev) { if (ev.target.checked) chosen[c.certificateId] = true; else delete chosen[c.certificateId]; } }),
-            c.certificateNo, c.registrationNumber, c.name, c.class, c.school, AWARD[c.award] || c.award,
-            button('Download', function () { call('certs.download', { certificateId: c.certificateId }).then(save).catch(fail); }, 'small secondary')];
+      clear(detail);
+      call('certs.list', { examId: examId, text: text.value.trim(), status: status.value }).then(function (r) {
+        info.textContent = 'Anyone can check a certificate at ' + r.verifyUrl + ' (scan the QR code or type the number).';
+        clear(list).appendChild(A.table(['', 'Certificate no.', 'Reg. no.', 'Name', 'Class', 'School', 'Award', 'Status', ''], r.rows.map(function (c) {
+          var acts = el('div', {}, [
+            c.status === 'ISSUED' ? button('Download', function () { call('certs.download', { certificateId: c.certificateId }).then(save).catch(fail); }, 'small secondary') : null,
+            c.certificateNo ? button('History', function () { showHistory(c); }, 'small secondary') : null]);
+          return [c.status === 'ISSUED' ? el('input', { type: 'checkbox', 'aria-label': 'Choose ' + c.certificateNo, onchange: function (ev) { if (ev.target.checked) chosen[c.certificateId] = true; else delete chosen[c.certificateId]; } }) : '',
+            c.certificateNo, c.registrationNumber, c.name, c.class, c.school, AWARD[c.award] || c.award, STATUS[c.status] || c.status, acts];
         })));
         if (r.total > r.rows.length) list.appendChild(el('p', { class: 'muted', text: 'Showing ' + r.rows.length + ' of ' + r.total + '.' }));
+      }).catch(fail);
+    }
+    function showHistory(c) {
+      call('certs.history', { certificateId: c.certificateId }).then(function (h) {
+        var card = clear(detail).appendChild(el('div', { class: 'card' }, [el('h4', { text: c.certificateNo + ' · ' + c.name }),
+          el('p', { text: 'Status: ' + (STATUS[h.certificate.status] || h.certificate.status) + (h.publicStatus ? ' · public check shows "' + h.publicStatus + '"' : '') }),
+          h.certificate.reason ? el('p', { class: 'muted', text: 'Reason (private): ' + h.certificate.reason }) : null,
+          h.replaces.length ? el('p', { text: 'Replaces: ' + h.replaces.map(function (x) { return x.certificateNo; }).join(', ') }) : null,
+          h.replacedBy.length ? el('p', { text: 'Replaced by: ' + h.replacedBy.map(function (x) { return x.certificateNo; }).join(', ') }) : null,
+          el('p', { class: 'muted', text: 'Checked publicly ' + h.checks + ' times' + (h.lastChecks.length ? ', last on ' + new Date(h.lastChecks[0].at).toLocaleString() : '') })]));
+        if (!A.can('CERT.REVOKE') || ['ISSUED', 'SUSPENDED'].indexOf(h.certificate.status) === -1) return;
+        var reason = el('input', { maxlength: '500', placeholder: 'Reason (kept privately) or what was corrected' });
+        card.appendChild(reason);
+        card.appendChild(el('div', { class: 'actions' }, [
+          h.certificate.status === 'ISSUED' ? button('Reissue corrected copy', function () {
+            if (!A.confirmAction('Make a corrected certificate with a new number? Correct the student\'s details first. The old certificate will show "Superseded".')) return;
+            call('certs.reissue', { certificateId: c.certificateId, reason: reason.value, clientRequestId: rid() })
+              .then(function (r) { message('New certificate ' + r.newCertificateNo + ' issued.'); search(); }).catch(fail);
+          }, 'small secondary') : null,
+          button('Revoke', function () {
+            if (!A.confirmAction('Revoke ' + c.certificateNo + '? The public check will show "Revoked". This cannot be undone.')) return;
+            call('certs.revoke', { certificateId: c.certificateId, reason: reason.value, clientRequestId: rid() }).then(function () { message('Revoked.'); search(); }).catch(fail);
+          }, 'small danger')]));
       }).catch(fail);
     }
     search();
