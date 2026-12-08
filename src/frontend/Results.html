@@ -318,6 +318,12 @@
     if (ranks.length) card.appendChild(el('div', { class: 'live-stats' }, ranks.map(function (x) { return el('div', { class: 'stat' }, [el('strong', { text: String(r.ranks[x[0]]) }), el('span', { text: x[1] + ' rank (class ' + r.class + ')' })]); })));
     var topics = Object.keys(r.topics || {});
     if (topics.length > 1) card.appendChild(A.table(['Topic', 'Correct', 'Score'], topics.map(function (t) { var x = r.topics[t]; return [t, x.correct + ' of ' + x.total, x.score + ' / ' + x.max]; })));
+    (r.awards || []).forEach(function (a) {
+      var label = (A.AWARD_LABELS || {})[a.award] || a.award;
+      card.appendChild(el('p', { class: 'chip ok', text: label + (a.level === 'DISTRICT' ? ' (district)' : '') }));
+    });
+    if (r.interview) card.appendChild(el('p', { class: 'notice', text: 'Interview: ' + new Date(r.interview.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) +
+      (r.interview.venue ? ' · ' + r.interview.venue : '') + (r.interview.state === 'ABSENT' ? ' (marked absent)' : '') }));
     if (r.sheetReleased) card.appendChild(button('My answers and explanations', function () { openSheet(r.examId); }, 'small secondary'));
     return card;
   }

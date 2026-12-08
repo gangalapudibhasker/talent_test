@@ -89,8 +89,19 @@ function upgradeAllFiles() {
       if (e.activity_file_id) out[e.exam_code + '-ACTIVITY'] = Schema.ensureFile(SpreadsheetApp.openById(e.activity_file_id), 'ACTIVITY');
     });
   });
+  out.permissionsAdded = syncPermissions_();
   Logger.log(JSON.stringify(out));
   return out;
+}
+
+/** Adds role permissions that a newer version introduced. Never removes or changes existing rows. */
+function syncPermissions_() {
+  var t = Db.platform().table('PERMISSIONS');
+  var have = {};
+  t.find().forEach(function (r) { have[r.role_code + '|' + r.permission_code] = true; });
+  var missing = SEED.permissions.filter(function (r) { return !have[r.role_code + '|' + r.permission_code]; });
+  if (missing.length) t.insertMany(missing, 'upgrade');
+  return missing.length;
 }
 
 /**

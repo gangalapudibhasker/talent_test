@@ -765,6 +765,86 @@ var Router = (function () {
       },
       handler: function (ctx) { return ResultHolds.explain(ctx.session, ctx.payload.examId, ctx.payload); }
     },
+    // ------------------------------------------------------------ interviews and final selection (Phase 9)
+    'interviews.exams': {
+      permission: 'INTERVIEW.EVALUATE',
+      handler: function (ctx) {
+        var s = ctx.session;
+        var admin = (s.roles || []).some(function (r) { return r.role_code === 'ORG_ADMIN'; });
+        var panels = Db.forOrg(s.orgId).table('INTERVIEW_PANELS').find({ status: 'ACTIVE' });
+        return Exams.list(s).filter(function (e) {
+          return admin || panels.some(function (p) { return p.exam_id === e.examId && String(p.member_user_ids || '').split(',').indexOf(s.userId) !== -1; });
+        });
+      }
+    },
+    'interviews.overview': {
+      permission: 'INTERVIEW.MANAGE',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Interviews.overview(ctx.session, ctx.payload.examId); }
+    },
+    'interviews.setup': {
+      permission: 'INTERVIEW.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20);
+        if (!Array.isArray(p.criteria) || p.criteria.length > 10) throw new AppError('VALIDATION_FAILED', 'criteria must be a list');
+        p.criteria.forEach(function (c) { str(c, 'name', true, 60); });
+      },
+      handler: function (ctx) { return Interviews.setup(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'interviews.panel': {
+      permission: 'INTERVIEW.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20); str(p, 'panelId', false, 20); str(p, 'name', true, 80); str(p, 'venue', false, 300);
+        if (!Array.isArray(p.memberUserIds) || p.memberUserIds.length > 20) throw new AppError('VALIDATION_FAILED', 'memberUserIds must be a list');
+      },
+      handler: function (ctx) { return Interviews.savePanel(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'interviews.allocate': {
+      permission: 'INTERVIEW.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'start', true, 40); },
+      handler: function (ctx) { return Interviews.allocate(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'interviews.attendance': {
+      permission: 'INTERVIEW.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'scheduleId', true, 20); str(p, 'state', true, 12); },
+      handler: function (ctx) { var p = ctx.payload; return Interviews.markAttendance(ctx.session, p.examId, p.scheduleId, p.state); }
+    },
+    'interviews.mine': {
+      permission: 'INTERVIEW.EVALUATE',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Interviews.mine(ctx.session, ctx.payload.examId); }
+    },
+    'interviews.evaluate': {
+      permission: 'INTERVIEW.EVALUATE', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20); str(p, 'scheduleId', true, 20); str(p, 'remarks', false, 2000); str(p, 'recommendation', false, 20);
+        if (!p.scores || typeof p.scores !== 'object') throw new AppError('VALIDATION_FAILED', 'scores are required');
+      },
+      handler: function (ctx) { var p = ctx.payload; return Interviews.evaluate(ctx.session, p.examId, p.scheduleId, p); }
+    },
+    'interviews.consolidated': {
+      permission: 'INTERVIEW.MANAGE',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Interviews.consolidated(ctx.session, ctx.payload.examId); }
+    },
+    'selection.propose': {
+      permission: 'SELECTION.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20); str(p, 'source', false, 12); str(p, 'level', false, 10);
+        if (!Array.isArray(p.awards) || p.awards.length > 10) throw new AppError('VALIDATION_FAILED', 'awards must be a list');
+      },
+      handler: function (ctx) { return Selection.propose(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'selection.approve': {
+      permission: 'SELECTION.MANAGE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'level', false, 10); str(p, 'source', false, 12); },
+      handler: function (ctx) { var p = ctx.payload; return Selection.approve(ctx.session, p.examId, p.level, p.source); }
+    },
+    'selection.list': {
+      permission: 'RESULT.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Selection.list(ctx.session, ctx.payload.examId); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

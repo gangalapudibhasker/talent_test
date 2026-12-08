@@ -13,13 +13,14 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
   html = html.replace("<?!= include('frontend/Exams') ?>", '');
   html = html.replace("<?!= include('frontend/Exam') ?>", '');
   html = html.replace("<?!= include('frontend/Activity') ?>", '');
   html = html.replace("<?!= include('frontend/Results') ?>", '');
+  html = html.replace("<?!= include('frontend/Interviews') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -119,7 +120,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -453,5 +454,78 @@ describe('Screens, end to end in a simulated browser', () => {
     expect(mp2.textContent).toContain('Your result is withheld while it is verified');
     expect(mp2.textContent).not.toMatch(/neighbour|\d+ \/ 6/);
     expect(s2).toBeTruthy();
+  });
+
+  test('interviews: a panel member marks a candidate on the screen; the administrator proposes and approves awards; the student sees the award', async () => {
+    const { writtenExam } = require('../exam-helpers');
+    const b = writtenExam();
+    const { ctx, admin } = b;
+    const E = b.exam.examId;
+    b.close();
+    const runId = b.compute().data.run.runId;
+    ctx.api('results.approve', { examId: E, runId }, admin);
+    ctx.api('results.publish', { examId: E, runId }, admin);
+    ctx.api('shortlist.compute', { examId: E, rule: { topOverall: 1 } }, admin);
+    ctx.api('shortlist.approve', { examId: E }, admin);
+    const u = ctx.api('users.create', { name: 'Panel Member', email: 'pm@example.invalid', assignment: { role_code: 'EVALUATOR', exam_id: E } }, admin);
+    ctx.api('auth.activate', { orgCode: 'ALPHA', token: /activate=([0-9a-f]+)/.exec(u.data.activation.link)[1], password: 'panel-member-pass' });
+    ctx.api('interviews.setup', { examId: E, criteria: [{ name: 'Concepts', max: 10 }], writtenWeight: 50, interviewWeight: 50 }, admin);
+    const ov = ctx.api('interviews.overview', { examId: E }, admin).data;
+    ctx.api('interviews.panel', { examId: E, name: 'Panel A', venue: 'Room 4', memberUserIds: [ov.members.find(m => m.name === 'Panel Member').userId] }, admin);
+    ctx.api('interviews.allocate', { examId: E, start: '2031-01-10T04:30:00Z', minutesEach: 15 }, admin);
+    const btn = (root, text) => Array.from(root.querySelectorAll('button')).find(x => x.textContent === text);
+
+    let w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', 'pm@example.invalid'); type(w, 'password', 'panel-member-pass');
+    submit(w, 'staffForm');
+    await settle();
+    btn(w.document.getElementById('homeTabs'), 'Interviews').click();
+    await settle(12);
+    const p = w.document.getElementById('panelInterviews');
+    const sel = p.querySelector('select');
+    sel.value = E; sel.dispatchEvent(new w.Event('change'));
+    await settle(12);
+    expect(p.textContent).toContain('ALPHA Student (ALPHA001)');
+    p.querySelector('form input[type=number]').value = '8';
+    p.querySelector('form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await settle(12);
+    expect(p.textContent).toContain('Saved. Your total: 8');
+
+    w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', b.orgs.ALPHA.admin.email); type(w, 'password', b.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    btn(w.document.getElementById('homeTabs'), 'Interviews').click();
+    await settle(12);
+    const ap = w.document.getElementById('panelInterviews');
+    const asel = ap.querySelector('select');
+    asel.value = E; asel.dispatchEvent(new w.Event('change'));
+    await settle(12);
+    btn(ap, 'Combined result').click();
+    await settle(12);
+    expect(ap.textContent).toMatch(/1ALPHA001ALPHA StudentDST-ONE100\s*8090/);
+    btn(ap, 'Final selection').click();
+    await settle(12);
+    ap.querySelectorAll('select')[1].value = 'INTERVIEW'; 
+    btn(ap, 'Propose').click();
+    await settle(12);
+    expect(ap.textContent).toContain('First prize');
+    btn(ap, 'Approve proposed').click();
+    await settle(12);
+    expect(ap.textContent).toContain('Approved');
+
+    w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    type(w, 'regNo', 'ALPHA001'); type(w, 'pin', '123450');
+    submit(w, 'studentForm');
+    await settle(12);
+    btn(w.document.getElementById('homeTabs'), 'My results').click();
+    await settle(12);
+    expect(w.document.getElementById('panelMyResults').textContent).toContain('First prize');
+    expect(w.document.getElementById('panelMyResults').textContent).toContain('Room 4');
   });
 });

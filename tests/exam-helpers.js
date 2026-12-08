@@ -76,4 +76,32 @@ function save(b, who, seq, answers, extra) {
 }
 
 
-module.exports = { setup, begin, save, MIN, PDF };
+/** Four students write the class 8 paper (scores 6, 4, 4, 3); helpers to close, compute and read the merit list. */
+function writtenExam() {
+  const b = setup({ ready: true, open: true, extraStudents: [{ regNo: 'ALPHA004', district: 'DST-ONE', pin: '444444', school: 'SCH-DST-ONE' }] });
+  const { ctx, admin } = b;
+  const write = (regNo, pin, answers) => {
+    const who = begin(b, regNo, pin);
+    const map = {};
+    Object.keys(answers).forEach(k => { map[k] = { v: answers[k] }; });
+    save(b, who, 1, map);
+    ctx.api('exam.submit', { examId: b.exam.examId, attemptId: who.start.data.attemptId, sessionKey: who.start.data.sessionKey, seq: 2, answers: {} }, who.token);
+    b.inspect.clock.offsetMs += MIN;
+    return who;
+  };
+  // keys: A, B, 56; 2 marks each, 1 negative mark
+  b.s1 = write('ALPHA001', '123450', { 1: 'A', 2: 'B', 3: '56' });   // 6
+  b.s2 = write('ALPHA002', '222222', { 1: 'A', 2: 'B' });            // 4
+  b.s4 = write('ALPHA004', '444444', { 1: 'A', 2: 'B' });            // 4
+  b.s3 = write('ALPHA003', '333333', { 1: 'A', 2: 'C', 3: '56' });   // 3
+  b.close = () => ctx.api('control.change', { stageId: b.sitting.stageId, session: 'CLOSED', reason: 'Sitting over' }, admin);
+  b.compute = (extra) => {
+    let r;
+    do { r = ctx.api('results.compute', Object.assign({ examId: b.exam.examId }, extra || {}), admin); extra = {}; } while (r.ok && r.data.remaining);
+    return r;
+  };
+  b.merit = (level, token) => ctx.api('results.merit', { examId: b.exam.examId, class: '8', level: level || 'ORG' }, token || admin).data;
+  return b;
+}
+
+module.exports = { setup, begin, save, MIN, PDF, writtenExam };

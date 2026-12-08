@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -130,7 +130,7 @@ const SHEETS = [
       'title_final', 'title_te', 'title_hi', 'title_locked_at:datetime', 'title_locked_by', 'subject', 'classes', 'mode',
       'workflow_template_id', 'security_level', 'exam_file_id', 'activity_file_id', 'drive_folder_id', 'instructions_html',
       'show_score_after_submit:boolean', 'published_at:datetime', 'published_by', 'results_run_id', 'results_published_at:datetime',
-      'results_published_by', 'sheets_released_at:datetime'] },
+      'results_published_by', 'sheets_released_at:datetime', 'interview_config:json'] },
   { file: 'CORE', name: 'EXAM_DISTRICTS', pk: 'exam_district_id', prefix: 'EXD',
     about: 'Districts activated for an examination',
     columns: ['exam_district_id!', 'org_id!', 'exam_id!', 'district_id!', 'activated_by'] },
@@ -200,14 +200,15 @@ const SHEETS = [
     columns: ['log_id!', 'org_id!', 'certificate_id', 'result', 'checked_at:datetime'] },
   { file: 'CORE', name: 'INTERVIEW_PANELS', pk: 'panel_id', prefix: 'IPN',
     about: 'Interview panels',
-    columns: ['panel_id!', 'org_id!', 'exam_id!', 'stage_id', 'panel_name', 'member_user_ids', 'criteria:json'] },
+    columns: ['panel_id!', 'org_id!', 'exam_id!', 'stage_id', 'panel_name', 'member_user_ids', 'criteria:json', 'venue_or_link'] },
   { file: 'CORE', name: 'INTERVIEW_SCHEDULES', pk: 'schedule_id', prefix: 'ISC',
     about: 'Interview slots',
-    columns: ['schedule_id!', 'org_id!', 'panel_id!', 'student_id!', 'slot_start:datetime', 'slot_end:datetime', 'venue_or_link'] },
+    columns: ['schedule_id!', 'org_id!', 'panel_id!', 'student_id!', 'slot_start:datetime', 'slot_end:datetime', 'venue_or_link', 'exam_id',
+      'attempt_id', 'state', 'seq:number', 'class', 'district_id', 'school_id'] },
   { file: 'CORE', name: 'INTERVIEW_EVALUATIONS', pk: 'evaluation_id', prefix: 'IEV',
     about: 'Marks and remarks from each evaluator',
     columns: ['evaluation_id!', 'org_id!', 'schedule_id!', 'evaluator_user_id!', 'criterion_scores:json', 'total:number', 'remarks',
-      'recommendation', 'submitted_at:datetime'] },
+      'recommendation', 'submitted_at:datetime', 'student_id', 'panel_id', 'exam_id'] },
   { file: 'CORE', name: 'SERIES_PROGRESS', pk: 'progress_id', prefix: 'SPR',
     about: 'One row per student per test in an exam series (mocks then talent test)',
     columns: ['progress_id!', 'org_id!', 'series_id!', 'exam_id!', 'student_id!', 'score:number', 'accuracy:number',
@@ -304,7 +305,8 @@ const SHEETS = [
   { file: 'EXAM', name: 'FINAL_SELECTION', pk: 'selection_id', prefix: 'SEL',
     about: 'Final selections and award categories',
     columns: ['selection_id!', 'org_id!', 'exam_id!', 'student_id!', 'award_category', 'rank:number', 'approved_by',
-      'approved_at:datetime'] },
+      'approved_at:datetime', 'class', 'state', 'source', 'level', 'scope_id', 'attempt_id', 'combined_score:number',
+      'written_pct:number', 'interview_pct:number', 'district_id', 'school_id', 'proposed_by', 'proposed_at:datetime'] },
   { file: 'EXAM', name: 'RESULT_HOLDS', pk: 'hold_id', prefix: 'HLD',
     about: 'Results withheld after suspected fraud: approved by one authorised administrator, with reasons and decision history',
     columns: ['hold_id!', 'org_id!', 'exam_id!', 'stage_id', 'attempt_id!', 'student_id!', 'reason_category', 'integrity_flag_ids',

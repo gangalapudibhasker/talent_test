@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -2303,6 +2303,11 @@
           "required": false
         },
         {
+          "name": "interview_config",
+          "type": "json",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -3933,6 +3938,11 @@
           "required": false
         },
         {
+          "name": "venue_or_link",
+          "type": "string",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -4004,6 +4014,41 @@
         },
         {
           "name": "venue_or_link",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "exam_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "attempt_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "seq",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "district_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
           "type": "string",
           "required": false
         },
@@ -4090,6 +4135,21 @@
         {
           "name": "submitted_at",
           "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "student_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "panel_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "exam_id",
+          "type": "string",
           "required": false
         },
         {
@@ -6284,6 +6344,71 @@
         },
         {
           "name": "approved_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "scope_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "attempt_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "combined_score",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "written_pct",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "interview_pct",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "district_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "proposed_by",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "proposed_at",
           "type": "datetime",
           "required": false
         },

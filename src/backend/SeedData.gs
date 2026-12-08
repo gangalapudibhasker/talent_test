@@ -273,6 +273,21 @@ var SEED = {
    "allowed": true
   },
   {
+   "role_code": "ORG_ADMIN",
+   "permission_code": "INTERVIEW.MANAGE",
+   "allowed": true
+  },
+  {
+   "role_code": "ORG_ADMIN",
+   "permission_code": "INTERVIEW.EVALUATE",
+   "allowed": true
+  },
+  {
+   "role_code": "ORG_ADMIN",
+   "permission_code": "SELECTION.MANAGE",
+   "allowed": true
+  },
+  {
    "role_code": "DISTRICT_ADMIN",
    "permission_code": "AUTH.SELF",
    "allowed": true
@@ -510,6 +525,11 @@ var SEED = {
   {
    "role_code": "EVALUATOR",
    "permission_code": "RESULT.VIEW",
+   "allowed": true
+  },
+  {
+   "role_code": "EVALUATOR",
+   "permission_code": "INTERVIEW.EVALUATE",
    "allowed": true
   },
   {

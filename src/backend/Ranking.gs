@@ -422,9 +422,14 @@ var Ranking = (function () {
       if (hold && hold.state === 'CANCELLED') { out.push(Object.assign(item, { status: 'CANCELLED' })); return; }
       var ranks = {};
       ex.table('RANKINGS').find({ run_id: e.results_run_id, attempt_id: res.attempt_id }).forEach(function (r) { ranks[r.scope_level] = r.rank; });
+      var slot = d.table('INTERVIEW_SCHEDULES').find({ exam_id: e.exam_id, student_id: session.userId, status: 'ACTIVE' })[0];
+      var awards = ex.table('FINAL_SELECTION').find({ student_id: session.userId, state: 'APPROVED', status: 'ACTIVE' }).map(function (x) {
+        return { award: x.award_category, level: x.level, rank: x.rank };
+      });
       out.push(Object.assign(item, { status: 'PUBLISHED', class: res.class, score: res.final_score, maxScore: res.max_score, percentage: res.percentage,
         correct: res.correct, incorrect: res.incorrect, unanswered: res.unanswered, negative: res.negative, topics: res.topic_scores || {},
-        ranks: ranks, sheetReleased: !!e.sheets_released_at }));
+        ranks: ranks, sheetReleased: !!e.sheets_released_at, awards: awards,
+        interview: slot ? { start: slot.slot_start, end: slot.slot_end, venue: slot.venue_or_link || '', state: slot.state } : null }));
     });
     return out;
   }

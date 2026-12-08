@@ -109,7 +109,15 @@
   checked by content (PDF/PNG/JPEG, 5 MB) and stored as confidential.
 - Runs are never overwritten; each keeps its rules and a checksum of the ranks.
 
+## Phase 9 additions
+- Only organisation administrators and committee members assigned to the examination can sit on a panel. A
+  member marks only the candidates of their own panels and never sees another member's marks; marks lock when the
+  selection is approved.
+- Interview setup, schedules, the combined result and final selection belong to the organisation administrator.
+  Withheld and cancelled results never receive an award.
+- `upgradeAllFiles()` adds new role permissions from the seed but never changes or re-enables existing rows.
+
 ## Tested
-See `tests/unit/`: 148 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 153 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

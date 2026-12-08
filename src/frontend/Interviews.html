@@ -1,0 +1,234 @@
+<script>
+/**
+ * Interview and verification screens (Phase 9) and final selection.
+ *   Organisation administrator: criteria and weights, panels, allocation and schedule, attendance, printable
+ *   evaluation sheets, combined result, awards (from the interview or straight from published results).
+ *   Panel members: their candidates and their own marks only.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var AWARD = { FIRST: 'First prize', SECOND: 'Second prize', THIRD: 'Third prize', MERIT: 'Merit award', SPECIAL: 'Special recognition' };
+  var REC = { RECOMMEND: 'Recommend', NOT_RECOMMEND: 'Do not recommend', UNDECIDED: 'Undecided' };
+  var state = { examId: null };
+
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function time(iso) { return iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''; }
+  function field(label, input) { return el('div', {}, [el('label', { text: label }), input]); }
+
+  A.registerPanel({ id: 'panelInterviews', label: 'Interviews', perm: 'INTERVIEW.EVALUATE', load: load });
+
+  function load() {
+    var p = clear($('panelInterviews'));
+    p.appendChild(el('h3', { text: 'Interviews and final selection' }));
+    var pick = el('select', { 'aria-label': 'Examination' }, [el('option', { value: '', text: 'Loading…' })]);
+    var body = el('div');
+    p.appendChild(pick); p.appendChild(body);
+    call('interviews.exams').then(function (list) {
+      clear(pick).appendChild(el('option', { value: '', text: list.length ? 'Choose an examination…' : 'No interviews for you' }));
+      list.forEach(function (e) { pick.appendChild(el('option', { value: e.examId, text: e.examCode + ' · ' + e.title })); });
+      if (state.examId) { pick.value = state.examId; if (pick.value) open(); }
+    }).catch(fail);
+    pick.addEventListener('change', function () { state.examId = pick.value; if (pick.value) open(); });
+    function open() {
+      clear(body);
+      var tabs = el('div', { class: 'tabs wrap', role: 'tablist' }), inner = el('div');
+      var list = [['My candidates', markTab]];
+      if (A.can('INTERVIEW.MANAGE')) list = [['Setup and panels', setupTab], ['Schedule', scheduleTab], ['My candidates', markTab], ['Combined result', combinedTab]];
+      if (A.can('SELECTION.MANAGE')) list.push(['Final selection', selectionTab]);
+      list.forEach(function (t, i) {
+        var b = el('button', { type: 'button', role: 'tab', class: 'tab' + (i === 0 ? ' active' : ''), 'aria-selected': String(i === 0), text: t[0], onclick: function () {
+          Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+          b.classList.add('active'); b.setAttribute('aria-selected', 'true');
+          t[1](clear(inner));
+        } });
+        tabs.appendChild(b);
+      });
+      body.appendChild(tabs); body.appendChild(inner);
+      list[0][1](inner);
+    }
+  }
+
+  // ------------------------------------------------------------------ setup and panels
+  function setupTab(box) {
+    var E = state.examId;
+    call('interviews.overview', { examId: E }).then(function (ov) {
+      var cfg = ov.config;
+      var rows = el('div');
+      var addRow = function (c) {
+        var name = el('input', { maxlength: '60', placeholder: 'Criterion, e.g. Concepts', value: c ? c.name : '' });
+        var max = el('input', { type: 'number', min: '1', max: '100', value: c ? String(c.max) : '10', 'aria-label': 'Maximum marks' });
+        rows.appendChild(el('div', { class: 'opt-row' }, [name, max, el('button', { type: 'button', class: 'secondary', text: '×', 'aria-label': 'Remove criterion', onclick: function (ev) { ev.target.parentNode.remove(); } })]));
+      };
+      (cfg.criteria.length ? cfg.criteria : [{ name: 'Subject knowledge', max: 10 }, { name: 'Reasoning', max: 10 }, { name: 'Communication', max: 10 }]).forEach(addRow);
+      var ww = el('input', { type: 'number', min: '0', max: '100', value: String(cfg.writtenWeight) }), iw = el('input', { type: 'number', min: '0', max: '100', value: String(cfg.interviewWeight) });
+      box.appendChild(el('h4', { text: 'Criteria and weights' }));
+      box.appendChild(rows);
+      box.appendChild(button('Add criterion', function () { addRow(null); }, 'small secondary'));
+      box.appendChild(el('div', { class: 'grid2' }, [field('Written test weight (%)', ww), field('Interview weight (%)', iw)]));
+      box.appendChild(button('Save criteria and weights', function () {
+        var criteria = Array.prototype.map.call(rows.children, function (r) { var i = r.querySelectorAll('input'); return { name: i[0].value.trim(), max: Number(i[1].value) }; });
+        call('interviews.setup', { examId: E, criteria: criteria, writtenWeight: Number(ww.value), interviewWeight: Number(iw.value), clientRequestId: rid() })
+          .then(function () { message('Saved.'); }).catch(fail);
+      }));
+
+      box.appendChild(el('h4', { text: 'Panels' }));
+      box.appendChild(el('p', { class: 'muted', text: ov.candidates + ' approved shortlisted candidates · ' + ov.unallocated + ' not yet given a slot. Members can be organisation administrators or committee members of this examination (Users → add an examination committee member).' }));
+      ov.panels.forEach(function (p) { box.appendChild(panelForm(E, ov, p)); });
+      box.appendChild(panelForm(E, ov, null));
+    }).catch(fail);
+  }
+
+  function panelForm(E, ov, p) {
+    var name = el('input', { maxlength: '80', value: p ? p.name : '', placeholder: 'Panel name' });
+    var venue = el('input', { maxlength: '300', value: p ? p.venue : '', placeholder: 'Room or meeting link' });
+    var chosen = p ? p.members.map(function (m) { return m.userId; }) : [];
+    var members = el('div', {}, ov.members.map(function (m) {
+      return el('label', { class: 'inline' }, [el('input', { type: 'checkbox', value: m.userId, checked: chosen.indexOf(m.userId) !== -1 ? 'checked' : null }), ' ' + m.name]);
+    }));
+    var form = el('form', { class: 'card' }, [el('h4', { text: p ? p.name : 'New panel' }), el('div', { class: 'grid2' }, [field('Name', name), field('Venue / link', venue)]),
+      el('label', { text: 'Members' }), members, el('button', { type: 'submit', class: 'small', text: p ? 'Save panel' : 'Add panel' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var ids = Array.prototype.filter.call(members.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; });
+      call('interviews.panel', { examId: E, panelId: p ? p.panelId : undefined, name: name.value, venue: venue.value, memberUserIds: ids, clientRequestId: rid() })
+        .then(function () { message('Panel saved.'); setupTab(clear(form.parentNode)); }).catch(fail);
+    });
+    return form;
+  }
+
+  // ------------------------------------------------------------------ schedule
+  function scheduleTab(box) {
+    var E = state.examId;
+    var start = el('input', { type: 'datetime-local', 'aria-label': 'First interview starts' });
+    var each = el('input', { type: 'number', min: '2', max: '180', value: '15', 'aria-label': 'Minutes per candidate' });
+    var list = el('div');
+    box.appendChild(el('div', { class: 'grid2' }, [field('First interview starts', start), field('Minutes per candidate', each)]));
+    box.appendChild(button('Give slots to candidates without one', function () {
+      if (!start.value) return message('Choose the start time', true);
+      call('interviews.allocate', { examId: E, start: new Date(start.value).toISOString(), minutesEach: Number(each.value), clientRequestId: rid() })
+        .then(function (r) { message(r.allocated + ' candidates given a slot.'); draw(r.overview); }).catch(fail);
+    }));
+    box.appendChild(list);
+    var draw = function (ov) {
+      clear(list);
+      ov.panels.forEach(function (p) {
+        list.appendChild(el('h4', { text: p.name + (p.venue ? ' · ' + p.venue : '') + ' · ' + p.members.map(function (m) { return m.name; }).join(', ') }));
+        list.appendChild(button('Print evaluation sheet', function () { printSheet(ov, p); }, 'small secondary'));
+        list.appendChild(A.table(['Time', 'Reg. no.', 'Name', 'Class', 'School', 'Marks entered', 'Attendance'], p.schedule.map(function (s) {
+          var att = el('select', { 'aria-label': 'Attendance' }, [['SCHEDULED', 'Expected'], ['ATTENDED', 'Present'], ['ABSENT', 'Absent']].map(function (o) {
+            return el('option', { value: o[0], text: o[1], selected: s.state === o[0] ? 'selected' : null });
+          }));
+          att.addEventListener('change', function () { call('interviews.attendance', { examId: E, scheduleId: s.scheduleId, state: att.value, clientRequestId: rid() }).catch(fail); });
+          return [time(s.start), s.registrationNumber, s.name, s.class, s.school, s.evaluations + ' of ' + p.members.length, att];
+        })));
+      });
+    };
+    call('interviews.overview', { examId: E }).then(draw).catch(fail);
+  }
+
+  function printSheet(ov, p) {
+    var area = clear($('printArea'));
+    var crit = ov.config.criteria;
+    area.appendChild(el('h3', { text: 'Interview evaluation sheet — ' + p.name }));
+    area.appendChild(el('p', { text: (p.venue ? p.venue + ' · ' : '') + 'Evaluator: ______________________   Signature: ______________' }));
+    area.appendChild(A.table(['Time', 'Reg. no.', 'Name', 'Class'].concat(crit.map(function (c) { return c.name + ' (/' + c.max + ')'; })).concat(['Total', 'Remarks']), p.schedule.map(function (s) {
+      return [time(s.start), s.registrationNumber, s.name, s.class].concat(crit.map(function () { return ''; })).concat(['', '']);
+    })));
+    window.print();
+  }
+
+  // ------------------------------------------------------------------ marking (own marks only)
+  function markTab(box) {
+    var E = state.examId;
+    call('interviews.mine', { examId: E }).then(function (m) {
+      if (!m.panels.length) { box.appendChild(el('p', { class: 'muted', text: 'You are not on a panel of this examination.' })); return; }
+      if (m.locked) box.appendChild(el('p', { class: 'warn', text: 'The selection is approved; marks can no longer change.' }));
+      box.appendChild(el('p', { class: 'muted', text: 'Mark each candidate on your own. Other members\' marks are not shown. You can correct your marks until the selection is approved.' }));
+      m.panels.forEach(function (p) {
+        box.appendChild(el('h4', { text: p.name + (p.venue ? ' · ' + p.venue : '') }));
+        p.candidates.forEach(function (c) { box.appendChild(markForm(E, m.config, c, m.locked)); });
+      });
+    }).catch(fail);
+  }
+
+  function markForm(E, cfg, c, locked) {
+    var inputs = cfg.criteria.map(function (cr) {
+      var i = el('input', { type: 'number', min: '0', max: String(cr.max), step: '0.5', 'aria-label': cr.name, value: c.mine ? String(c.mine.scores[cr.name]) : '' });
+      return { cr: cr, i: i };
+    });
+    var rec = el('select', { 'aria-label': 'Recommendation' }, Object.keys(REC).map(function (k) { return el('option', { value: k, text: REC[k], selected: c.mine && c.mine.recommendation === k ? 'selected' : null }); }));
+    var remarks = el('input', { maxlength: '2000', placeholder: 'Remarks', value: c.mine ? c.mine.remarks || '' : '' });
+    var status = el('span', { class: 'muted', text: c.state === 'ABSENT' ? 'Absent' : c.mine ? 'Your total: ' + c.mine.total : 'Not marked yet' });
+    var form = el('form', { class: 'card' }, [el('div', { class: 'home-head' }, [el('strong', { text: c.name + ' (' + c.registrationNumber + ') · class ' + c.class }), el('span', { class: 'muted', text: time(c.start) })]),
+      el('div', { class: 'grid2' }, inputs.map(function (x) { return field(x.cr.name + ' (out of ' + x.cr.max + ')', x.i); })),
+      el('div', { class: 'grid2' }, [field('Recommendation', rec), field('Remarks', remarks)]), status,
+      locked || c.state === 'ABSENT' ? null : el('button', { type: 'submit', class: 'small', text: c.mine ? 'Save correction' : 'Save marks' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var scores = {};
+      inputs.forEach(function (x) { scores[x.cr.name] = x.i.value === '' ? '' : Number(x.i.value); });
+      call('interviews.evaluate', { examId: E, scheduleId: c.scheduleId, scores: scores, recommendation: rec.value, remarks: remarks.value, clientRequestId: rid() })
+        .then(function (r) { status.textContent = 'Saved. Your total: ' + r.total; }).catch(fail);
+    });
+    return form;
+  }
+
+  // ------------------------------------------------------------------ combined result
+  function combinedTab(box) {
+    call('interviews.consolidated', { examId: state.examId }).then(function (c) {
+      box.appendChild(el('p', { class: 'muted', text: 'Combined = written % × ' + c.config.writtenWeight + '% + interview % × ' + c.config.interviewWeight + '%. Interview % = average of the members\' totals ÷ ' + c.maxTotal + '. Ties: higher written %, else shared rank.' }));
+      if (c.missing) box.appendChild(el('p', { class: 'warn', text: c.missing + ' candidates still miss marks from a panel member.' }));
+      box.appendChild(A.table(['Class', 'Rank', 'Reg. no.', 'Name', 'District', 'Written %', 'Interview %', 'Combined', 'Marks in', 'Recommendations', 'State'], c.rows.map(function (r) {
+        return [r.class, r.rank || '—', r.registrationNumber, r.name, r.district, r.writtenPct === null ? '' : r.writtenPct, r.interviewPct === null ? '' : r.interviewPct,
+          r.combined === null ? '' : r.combined, r.evaluators + ' of ' + r.members, r.recommendations.map(function (x) { return REC[x] || x; }).join(', '),
+          r.state === 'WITHHELD' ? 'Result withheld' : r.state === 'CANCELLED' ? 'Result cancelled' : r.state === 'ABSENT' ? 'Absent' : r.state === 'ATTENDED' ? 'Present' : 'Expected'];
+      })));
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------ final selection
+  function selectionTab(box) {
+    var E = state.examId;
+    var source = el('select', {}, [el('option', { value: 'RESULTS', text: 'From the published written results' }), el('option', { value: 'INTERVIEW', text: 'From the interview (combined result)' })]);
+    var level = el('select', {}, [el('option', { value: 'ORG', text: 'Whole organisation (per class)' }), el('option', { value: 'DISTRICT', text: 'Each district (per class)' })]);
+    var ranges = el('div');
+    var addRange = function (cat, from, to) {
+      var c = el('select', {}, Object.keys(AWARD).map(function (k) { return el('option', { value: k, text: AWARD[k], selected: k === cat ? 'selected' : null }); }));
+      ranges.appendChild(el('div', { class: 'opt-row' }, [c, el('input', { type: 'number', min: '1', value: String(from), 'aria-label': 'From rank' }),
+        el('input', { type: 'number', min: '1', value: String(to), 'aria-label': 'To rank' }),
+        el('button', { type: 'button', class: 'secondary', text: '×', 'aria-label': 'Remove award', onclick: function (ev) { ev.target.parentNode.remove(); } })]));
+    };
+    addRange('FIRST', 1, 1); addRange('SECOND', 2, 2); addRange('THIRD', 3, 3);
+    var list = el('div');
+    box.appendChild(el('p', { class: 'muted', text: 'Awards follow the ranks; students sharing a rank share the award. Withheld and cancelled results never receive one. Certificates are issued from approved selections.' }));
+    box.appendChild(el('div', { class: 'grid2' }, [field('Source', source), field('Level', level)]));
+    box.appendChild(el('label', { text: 'Awards (rank from – to)' }));
+    box.appendChild(ranges);
+    box.appendChild(button('Add award', function () { addRange('MERIT', 4, 10); }, 'small secondary'));
+    box.appendChild(el('div', { class: 'actions' }, [
+      button('Propose', function () {
+        var awards = Array.prototype.map.call(ranges.children, function (r) { var s = r.querySelector('select'), i = r.querySelectorAll('input'); return { category: s.value, from: Number(i[0].value), to: Number(i[1].value) }; });
+        call('selection.propose', { examId: E, source: source.value, level: level.value, awards: awards, clientRequestId: rid() }).then(draw).catch(fail);
+      }),
+      button('Approve proposed', function () {
+        if (!A.confirmAction('Approve these awards? Certificates will be issued from them.')) return;
+        call('selection.approve', { examId: E, source: source.value, level: level.value, clientRequestId: rid() }).then(function (r) { message(r.approved + ' awards approved.'); draw(r.list); }).catch(fail);
+      }, 'small secondary')]));
+    box.appendChild(list);
+    var draw = function (rows) {
+      clear(list);
+      if (!rows.length) { list.appendChild(el('p', { class: 'muted', text: 'No selections yet.' })); return; }
+      list.appendChild(A.table(['Level', 'Class', 'District', 'Award', 'Rank', 'Reg. no.', 'Name', 'Score', 'Source', 'State'], rows.map(function (r) {
+        return [r.level === 'ORG' ? 'Organisation' : 'District', r.class, r.scope || r.district, AWARD[r.award] || r.award, r.rank, r.registrationNumber, r.name, r.score,
+          r.source === 'INTERVIEW' ? 'Interview' : 'Written', r.state === 'APPROVED' ? 'Approved' : 'Proposed'];
+      })));
+    };
+    call('selection.list', { examId: E }).then(draw).catch(fail);
+  }
+
+  A.AWARD_LABELS = AWARD;
+})();
+</script>

@@ -1,5 +1,5 @@
 const { loadApp } = require('../harness');
-const { setup, begin, save, MIN } = require('../exam-helpers');
+const { writtenExam } = require('../exam-helpers');
 
 describe('Ranking rules', () => {
   const { ctx } = loadApp();
@@ -25,32 +25,7 @@ describe('Ranking rules', () => {
 });
 
 describe('Results, withheld results and the shortlist', () => {
-  function run() {
-    const b = setup({ ready: true, open: true, extraStudents: [{ regNo: 'ALPHA004', district: 'DST-ONE', pin: '444444', school: 'SCH-DST-ONE' }] });
-    const { ctx, admin } = b;
-    const write = (regNo, pin, answers) => {
-      const who = begin(b, regNo, pin);
-      const map = {};
-      Object.keys(answers).forEach(k => { map[k] = { v: answers[k] }; });
-      save(b, who, 1, map);
-      ctx.api('exam.submit', { examId: b.exam.examId, attemptId: who.start.data.attemptId, sessionKey: who.start.data.sessionKey, seq: 2, answers: {} }, who.token);
-      b.inspect.clock.offsetMs += MIN;
-      return who;
-    };
-    // keys: A, B, 56; 2 marks each, 1 negative mark
-    b.s1 = write('ALPHA001', '123450', { 1: 'A', 2: 'B', 3: '56' });   // 6
-    b.s2 = write('ALPHA002', '222222', { 1: 'A', 2: 'B' });            // 4
-    b.s4 = write('ALPHA004', '444444', { 1: 'A', 2: 'B' });            // 4
-    b.s3 = write('ALPHA003', '333333', { 1: 'A', 2: 'C', 3: '56' });   // 3
-    b.close = () => ctx.api('control.change', { stageId: b.sitting.stageId, session: 'CLOSED', reason: 'Sitting over' }, admin);
-    b.compute = (extra) => {
-      let r;
-      do { r = ctx.api('results.compute', Object.assign({ examId: b.exam.examId }, extra || {}), admin); extra = {}; } while (r.ok && r.data.remaining);
-      return r;
-    };
-    b.merit = (level, token) => ctx.api('results.merit', { examId: b.exam.examId, class: '8', level: level || 'ORG' }, token || admin).data;
-    return b;
-  }
+  const run = writtenExam;
 
   test('results are computed only after every sitting closes, then ranked at every level', () => {
     const b = run();
