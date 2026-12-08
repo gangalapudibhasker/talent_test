@@ -312,7 +312,8 @@
         clear(list).appendChild(A.table(['Reg. no.', 'Name', 'Class', 'State', 'Started', 'Answered', 'Devices', ''], r.attempts.map(function (a) {
           return [a.registrationNumber, a.name, a.class, a.state === 'SUBMITTED' ? 'Submitted (' + a.submitType.toLowerCase().replace(/_/g, ' ') + ')' : a.state === 'IN_PROGRESS' ? 'Writing' : 'Not started',
             a.startedAt ? new Date(a.startedAt).toLocaleTimeString() : '', a.state === 'SUBMITTED' ? a.answered + ' of ' + a.questions : '', a.sessions,
-            a.state === 'IN_PROGRESS' ? button('Extra time', function () { extraTime(exam, a); }, 'small secondary') : null];
+            el('div', {}, [a.state === 'IN_PROGRESS' ? button('Extra time', function () { extraTime(exam, a); }, 'small secondary') : null,
+              a.state !== 'NOT_STARTED' && A.can('ACTIVITY.VIEW') && A.openActivityReport ? button('Activity', function () { A.openActivityReport(exam.examId, a.attemptId); }, 'small secondary') : null])];
         })));
         if (r.total > r.attempts.length) list.appendChild(el('p', { class: 'muted', text: 'Showing ' + r.attempts.length + ' of ' + r.total + '. Narrow the search.' }));
       }).catch(fail);

@@ -588,6 +588,63 @@ var Router = (function () {
       validate: function (p) { savePayload(p); },
       handler: function (ctx) { var p = ctx.payload; return ExamEngine.submit(ctx.session, p.examId, p.attemptId, p); }
     },
+    // ------------------------------------------------------------ activity and integrity (Phase 7)
+    'activity.exams': {
+      permission: 'ACTIVITY.VIEW',
+      handler: function (ctx) {
+        var inScope = Authz.scopeFilter(ctx.session);
+        var evaluatorOnly = (ctx.session.roles || []).every(function (r) { return r.role_code === 'EVALUATOR'; });
+        return Exams.list(ctx.session).filter(function (e) { return !evaluatorOnly || inScope({ exam_id: e.examId, org_id: ctx.session.orgId }); })
+          .map(function (e) { return { exam: e, sittings: Sittings.list(ctx.session, e.examId) }; });
+      }
+    },
+    'activity.process': {
+      permission: 'INTEGRITY.DECIDE', write: true,
+      validate: function (p) { str(p, 'stageId', true, 20); },
+      handler: function (ctx) { return ActivityAnalysis.process(ctx.session, ctx.payload.stageId); }
+    },
+    'activity.report': {
+      permission: 'ACTIVITY.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); },
+      handler: function (ctx) { return Integrity.report(ctx.session, ctx.payload.examId, ctx.payload.attemptId); }
+    },
+    'activity.students': {
+      permission: 'ACTIVITY.VIEW',
+      validate: function (p) { str(p, 'stageId', true, 20); str(p, 'text', false, 60); str(p, 'state', false, 20); },
+      handler: function (ctx) { return ExamControl.attempts(ctx.session, ctx.payload.stageId, ctx.payload); }
+    },
+    'integrity.dashboard': {
+      permission: 'ACTIVITY.VIEW',
+      validate: function (p) { str(p, 'stageId', true, 20); str(p, 'districtId', false, 20); str(p, 'code', false, 40); str(p, 'review', false, 20); },
+      handler: function (ctx) { return Integrity.dashboard(ctx.session, ctx.payload.stageId, ctx.payload); }
+    },
+    'integrity.review': {
+      permission: 'INTEGRITY.REVIEW', write: true,
+      validate: function (p) {
+        str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'observation', true, 4000);
+        str(p, 'recommendation', false, 30); str(p, 'decision', false, 30);
+        if (p.document) { str(p.document, 'fileName', true, 120); str(p.document, 'base64', true, 7200000); }
+      },
+      handler: function (ctx) { var p = ctx.payload; return Integrity.review(ctx.session, p.examId, p.attemptId, p); }
+    },
+    'integrity.document': {
+      permission: 'ACTIVITY.VIEW',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'attemptId', true, 20); str(p, 'fileId', true, 20); },
+      handler: function (ctx) { var p = ctx.payload; return Integrity.document(ctx.session, p.examId, p.attemptId, p.fileId); }
+    },
+    'time.analysis': {
+      permission: 'ACTIVITY.VIEW',
+      validate: function (p) { str(p, 'stageId', true, 20); },
+      handler: function (ctx) { return TimeAnalysis.forStage(ctx.session, ctx.payload.stageId); }
+    },
+    'time.apply': {
+      permission: 'QUESTION.MANAGE', write: true,
+      validate: function (p) {
+        if (!Array.isArray(p.items) || p.items.length > 500) throw new AppError('VALIDATION_FAILED', 'items must be a list');
+        p.items.forEach(function (it) { str(it, 'questionId', true, 20); });
+      },
+      handler: function (ctx) { return TimeAnalysis.apply(ctx.session, ctx.payload.items); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

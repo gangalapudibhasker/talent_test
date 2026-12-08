@@ -1,6 +1,6 @@
 {
   "name": "talent-test-platform",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Multi-organisation Talent Test Management Platform on Google Apps Script, Sheets and Drive",
   "scripts": {

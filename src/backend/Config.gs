@@ -55,7 +55,25 @@ var Config = (function () {
     EXAM_PREPARE_BATCH: 40,            // attempts created per "Prepare" call
     EXAM_FINALIZE_BATCH: 40,           // attempts submitted per "Submit remaining" call
     EXAM_EVENTS_MAX_PER_SAVE: 300,     // activity events accepted in one save
-    EXAM_CACHE_SECONDS: 6 * 60 * 60    // CacheService maximum
+    EXAM_CACHE_SECONDS: 6 * 60 * 60,   // CacheService maximum
+
+    // Activity analysis (Phase 7). Indicators for human review only; they never decide anything.
+    ACTIVITY_PROCESS_BATCH: 25,
+    INTEGRITY_RULES: {
+      version: 'R1',
+      hiddenCountMedium: 5, hiddenCountHigh: 15,          // times the exam page was hidden (other app or tab)
+      hiddenMsMedium: 3 * 60000, hiddenMsHigh: 10 * 60000, // total time the page was hidden
+      fullscreenExits: 3,
+      copyAttempts: 1,
+      splitScreen: 1,
+      idleMs: 10 * 60000,                                   // longest stretch with no activity while the page was visible
+      rushedRatio: 0.25,                                    // screen time below 25% of the expected time
+      rushedCorrectMin: 3, rushedCorrectShare: 0.2,         // that many fast correct answers (count and share)
+      devices: 2,                                           // different browsers/devices used
+      sameWrongMin: 5, sameWrongShare: 0.25, sameWrongHighShare: 0.5,   // identical wrong answers between two students
+      sameTimeSec: 20, sameTimeMin: 5, sameTimeShare: 0.4   // same final answers given within 20 s of each other
+    },
+    PACING: { rushed: 0.25, fast: 0.6, onPace: 1.5, slow: 3 }
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

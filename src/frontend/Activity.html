@@ -1,0 +1,362 @@
+<script>
+/**
+ * Activity and integrity screens (Phase 7): process a sitting's activity, the integrity dashboard,
+ * expected-versus-actual time analysis, and the individual student activity report with charts,
+ * committee review, print (save as PDF) and CSV downloads.
+ *
+ * Indicators are for human review only. The screens say so wherever they appear.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var SEV = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' };
+  var REVIEW = { NOT_REVIEWED: 'Not reviewed', NOTED: 'Observation recorded', CLEAR: 'Recommended: clear', FURTHER_VERIFICATION: 'Recommended: verify further',
+    WITHHOLD_RESULT: 'Recommended: withhold result', CLEARED: 'Decided: cleared', VERIFY_FURTHER: 'Decided: verify further',
+    RESULT_TO_BE_WITHHELD: 'Decided: result to be withheld' };
+  var PACING = { RUSHED: 'Very fast', FAST: 'Fast', ON_PACE: 'On pace', SLOW: 'Slow', VERY_SLOW: 'Very slow', NOT_ANSWERED: 'Not answered' };
+  var EVENT = { START: 'Opened the test', RELOAD: 'Page reloaded / reopened', Q_ENTER: 'Opened question', Q_LEAVE: 'Left question', NAV: 'Moved',
+    ANSWER: 'Answered', CLEAR: 'Cleared answer', REVIEW: 'Review mark', HIDDEN: 'Page hidden', VISIBLE: 'Page visible again', BLUR: 'Window lost focus',
+    FOCUS: 'Window focused', FS_EXIT: 'Left full screen', FS_ENTER: 'Full screen', OFFLINE: 'Went offline', ONLINE: 'Back online', RESIZE: 'Window made narrow',
+    COPY: 'Copy/paste blocked', CONTEXT: 'Right-click blocked', PAUSE_SEEN: 'Saw the pause screen', SUBMIT_CLICK: 'Pressed Submit', TIME_UP: 'Time up' };
+  var BLUE = '#257de0', ORANGE = '#f47230', GREY = '#bdbdbd';
+  var state = { exams: [], stage: null };
+
+  A.registerPanel({ id: 'panelActivity', label: 'Activity & integrity', perm: 'ACTIVITY.VIEW', load: load });
+
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function secs(ms) { return ms === null || ms === undefined ? '' : Math.round(ms / 1000); }
+  function mins(ms) { return Math.round((ms || 0) / 6000) / 10 + ' min'; }
+  function chip(sev) { return el('span', { class: 'chip ' + (sev === 'HIGH' ? 'bad' : sev === 'MEDIUM' ? 'warnchip' : ''), text: SEV[sev] || sev }); }
+
+  // ================================================================== choose a sitting
+  function load() {
+    var p = clear($('panelActivity'));
+    p.appendChild(el('h3', { text: 'Activity & integrity' }));
+    p.appendChild(el('p', { class: 'muted', text: 'Indicators show what the exam page observed. They are for the committee to look into, never a decision on their own.' }));
+    var pick = el('select', { 'aria-label': 'Sitting' }, [el('option', { value: '', text: 'Loading…' })]);
+    p.appendChild(pick);
+    var body = el('div', { id: 'activityBody' });
+    p.appendChild(body);
+    call('activity.exams').then(function (list) {
+      state.exams = list;
+      clear(pick).appendChild(el('option', { value: '', text: list.length ? 'Choose an examination and sitting…' : 'No examinations' }));
+      list.forEach(function (x) {
+        x.sittings.forEach(function (s) { pick.appendChild(el('option', { value: x.exam.examId + '|' + s.stageId, text: x.exam.title + ' — ' + s.title })); });
+      });
+      if (state.stage) { pick.value = state.stage.examId + '|' + state.stage.stageId; if (pick.value) open(); }
+    }).catch(fail);
+    pick.addEventListener('change', function () {
+      if (!pick.value) return;
+      var parts = pick.value.split('|');
+      state.stage = { examId: parts[0], stageId: parts[1] };
+      open();
+    });
+    function open() {
+      clear(body);
+      var tabs = el('div', { class: 'tabs wrap', role: 'tablist' });
+      var inner = el('div');
+      [['Integrity', integrity], ['Time analysis', timeAnalysis], ['Find a student', findStudent]].forEach(function (t, i) {
+        var b = el('button', { type: 'button', role: 'tab', class: 'tab' + (i === 0 ? ' active' : ''), 'aria-selected': String(i === 0), text: t[0], onclick: function () {
+          Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+          b.classList.add('active'); b.setAttribute('aria-selected', 'true');
+          t[1](clear(inner));
+        } });
+        tabs.appendChild(b);
+      });
+      body.appendChild(tabs);
+      body.appendChild(inner);
+      integrity(inner);
+    }
+  }
+
+  // ================================================================== integrity dashboard
+  function integrity(box) {
+    var st = state.stage;
+    var head = el('div'), list = el('div');
+    var review = el('select', { 'aria-label': 'Review state' }, [el('option', { value: '', text: 'All' }), el('option', { value: 'NOT_REVIEWED', text: 'Not reviewed' }),
+      el('option', { value: 'REVIEWED', text: 'Reviewed' })]);
+    box.appendChild(head);
+    box.appendChild(el('div', { class: 'actions' }, [el('label', { class: 'inline' }, ['Show ', review])]));
+    box.appendChild(list);
+    var draw = function () {
+      call('integrity.dashboard', { stageId: st.stageId, review: review.value }).then(function (d) {
+        clear(head);
+        head.appendChild(el('p', { text: d.submitted + ' submitted · ' + d.processed + ' processed · ' + d.flagged + ' with indicators' }));
+        if (d.canProcess && d.processed < d.submitted) {
+          head.appendChild(button('Process activity of ' + (d.submitted - d.processed) + ' submitted students', function (ev) {
+            ev.target.disabled = true;
+            var step = function () {
+              return call('activity.process', { stageId: st.stageId, clientRequestId: rid() }).then(function (r) {
+                ev.target.textContent = r.remaining ? 'Processing… ' + r.remaining + ' to go' : 'Done';
+                if (r.remaining) return step();
+              });
+            };
+            step().then(draw).catch(fail).then(function () { ev.target.disabled = false; });
+          }));
+        }
+        clear(list);
+        if (!d.rows.length) { list.appendChild(el('p', { class: 'muted', text: d.processed ? 'No indicators.' : 'Process the activity first.' })); return; }
+        list.appendChild(A.table(['Level', 'Student', 'Reg. no.', 'School', 'District', 'Indicators', 'Review', ''], d.rows.map(function (r) {
+          return [chip(r.severity), r.name, r.registrationNumber, r.school, r.district,
+            el('ul', { class: 'compact' }, r.flags.map(function (f) { return el('li', { text: f.title }); })), REVIEW[r.review] || r.review,
+            button('Activity report', function () { openReport(r.examId, r.attemptId); }, 'small secondary')];
+        })));
+      }).catch(fail);
+    };
+    review.addEventListener('change', draw);
+    draw();
+  }
+
+  // ================================================================== time analysis
+  function timeAnalysis(box) {
+    box.appendChild(el('p', { class: 'muted', text: 'Median screen time of students who answered, against the expected time. The suggestion is the median time of students who answered correctly (shown when at least 5 did).' }));
+    var list = el('div');
+    box.appendChild(list);
+    call('time.analysis', { stageId: state.stage.stageId }).then(function (t) {
+      if (!t.questions.length) { list.appendChild(el('p', { class: 'muted', text: 'Process the activity first (Integrity tab).' })); return; }
+      var chosen = {};
+      list.appendChild(A.table(['Class', 'No.', 'Question', 'Expected (s)', 'Median (s)', 'Median, correct (s)', 'Actual ÷ expected', '% correct', 'Avg. changes', 'Suggested (s)', ''],
+        t.questions.map(function (q) {
+          var tick = q.suggestedSec && t.canApply && q.suggestedSec !== q.currentBankSec ? el('input', { type: 'checkbox', 'aria-label': 'Use suggestion for question ' + q.no,
+            onchange: function (ev) { if (ev.target.checked) chosen[q.questionId] = q.suggestedSec; else delete chosen[q.questionId]; } }) : null;
+          var ratio = el('span', { text: q.ratio === null ? '' : String(q.ratio), class: q.ratio !== null && (q.ratio < 0.5 || q.ratio > 1.5) ? 'strong' : '' });
+          return [q.class, q.no, q.preview || '[image]', q.expectedSec, q.medianSec, q.medianCorrectSec, ratio, q.correctPct + '%', q.avgChanges, q.suggestedSec || '', tick];
+        })));
+      if (t.canApply) {
+        list.appendChild(button('Copy chosen times to the question bank', function () {
+          var items = Object.keys(chosen).map(function (k) { return { questionId: k, seconds: chosen[k] }; });
+          if (!items.length) return message('Tick at least one suggestion', true);
+          call('time.apply', { items: items, clientRequestId: rid() }).then(function (r) { message(r.updated + ' expected times updated in the question bank. Papers already prepared keep their times.'); })
+            .catch(fail);
+        }));
+      }
+      list.appendChild(button('Download CSV', function () {
+        csv('time-analysis.csv', ['Class', 'Question', 'Expected s', 'Median s', 'Median correct s', 'Ratio', '% correct', 'Avg changes', 'Suggested s'],
+          t.questions.map(function (q) { return [q.class, q.no, q.expectedSec, q.medianSec, q.medianCorrectSec, q.ratio, q.correctPct, q.avgChanges, q.suggestedSec]; }));
+      }, 'small secondary'));
+    }).catch(fail);
+  }
+
+  // ================================================================== find a student
+  function findStudent(box) {
+    var text = el('input', { placeholder: 'Name or registration number', maxlength: '60' });
+    var list = el('div');
+    var form = el('form', { class: 'actions' }, [text, el('button', { type: 'submit', class: 'small', text: 'Find' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      call('activity.students', { stageId: state.stage.stageId, text: text.value.trim() }).then(function (r) {
+        clear(list).appendChild(A.table(['Reg. no.', 'Name', 'Class', 'State', ''], r.attempts.map(function (a) {
+          return [a.registrationNumber, a.name, a.class, a.state, a.state === 'NOT_STARTED' ? null : button('Activity report', function () { openReport(a.examId, a.attemptId); }, 'small secondary')];
+        })));
+      }).catch(fail);
+    });
+    box.appendChild(form);
+    box.appendChild(list);
+  }
+
+  // ================================================================== the report
+  function overlay() {
+    var o = $('reportScreen');
+    if (!o) { o = el('div', { id: 'reportScreen', class: 'report-screen' }); document.body.appendChild(o); }
+    o.classList.remove('hidden');
+    document.body.classList.add('in-report');
+    return clear(o);
+  }
+  function closeReport() { var o = $('reportScreen'); if (o) { o.classList.add('hidden'); clear(o); } document.body.classList.remove('in-report'); }
+
+  function openReport(examId, attemptId) {
+    var o = overlay();
+    o.appendChild(el('p', { class: 'muted', text: 'Loading the activity report…' }));
+    call('activity.report', { examId: examId, attemptId: attemptId }).then(function (r) { drawReport(o, r); })
+      .catch(function (e) { closeReport(); fail(e); });
+  }
+  A.openActivityReport = openReport;   // used by the live control screen
+
+  function drawReport(o, r) {
+    clear(o);
+    var s = r.summary;
+    o.appendChild(el('div', { class: 'report-bar no-print' }, [
+      button('← Close', closeReport, 'small secondary'),
+      button('Print / save as PDF', function () { window.print(); }, 'small secondary'),
+      button('Questions CSV', function () { questionsCsv(r); }, 'small secondary'),
+      button('Event log CSV', function () { eventsCsv(r); }, 'small secondary')]));
+    o.appendChild(el('h2', { text: 'Examination activity report' }));
+    o.appendChild(el('p', { text: r.exam.title + ' · ' + r.exam.sitting }));
+    o.appendChild(grid([['Student', r.student.name], ['Registration no.', r.student.registrationNumber], ['Class', r.student.class], ['School', r.student.school],
+      ['Mandal', r.student.mandal], ['District', r.student.district], ['Attempt', r.attempt.attemptId], ['State', r.attempt.state + (r.attempt.submitType ? ' (' + r.attempt.submitType.toLowerCase().replace(/_/g, ' ') + ')' : '')],
+      ['Started', r.attempt.startedAt ? new Date(r.attempt.startedAt).toLocaleString() : ''], ['Submitted', r.attempt.submittedAt ? new Date(r.attempt.submittedAt).toLocaleString() : ''],
+      ['Sessions / devices', r.attempt.sessions + ' / ' + r.attempt.devices], ['Browser', r.attempt.browser]]));
+
+    o.appendChild(el('h3', { text: 'Summary' }));
+    o.appendChild(el('div', { class: 'live-stats report-stats' }, [
+      tile('Total time', mins(s.totalMs)), tile('Active on questions', mins(s.activeMs)), tile('Answered', s.answered + ' of ' + (s.answered + s.unanswered)),
+      tile('Answer changes', s.answerChanges), tile('Revisits', s.revisits), tile('Page hidden', s.hiddenCount + ' times, ' + mins(s.hiddenMs)),
+      tile('Focus lost', s.blurCount), tile('Full-screen exits', s.fullscreenExits), tile('Network drops', s.networkDrops + (s.offlineMs ? ', ' + mins(s.offlineMs) : '')),
+      tile('Average per answered question', secs(s.avgResponseMs) + ' s'), tile('Longest idle', mins(s.longestIdleMs)), tile('Copy / right-click', s.copyAttempts)]));
+
+    o.appendChild(el('h3', { text: 'Indicators' }));
+    o.appendChild(el('p', { class: 'muted', text: 'For review only. ' + (r.flagsStored ? '' : 'Not processed yet: these are computed now from the raw events.') }));
+    if (!r.flags.length) o.appendChild(el('p', { text: 'None.' }));
+    else o.appendChild(el('ul', {}, r.flags.map(function (f) {
+      return el('li', {}, [chip(f.severity), ' ' + f.title + (f.evidence && f.evidence.questions ? ' (questions ' + f.evidence.questions.join(', ') + ')' : '')]);
+    })));
+
+    o.appendChild(el('h3', { text: 'Time on each question' }));
+    o.appendChild(timeChart(r.questions));
+    o.appendChild(el('h3', { text: 'Answer changes on each question' }));
+    o.appendChild(changeChart(r.questions));
+    o.appendChild(el('h3', { text: 'How the time was spent' }));
+    o.appendChild(splitBar(s));
+
+    o.appendChild(el('h3', { text: 'Question by question' }));
+    o.appendChild(A.table(['Q', 'First answer', 'Changes (path)', 'Final answer', 'Key', 'Result', 'Visits', 'Time (s)', 'Expected (s)', 'Pace'], r.questions.map(function (q) {
+      return [q.no, q.first || '—', q.changes + (q.path ? ' (' + q.path + ')' : ''), q.final || '—', q.key, q.final ? (q.correct ? 'Correct' : 'Wrong') : 'Not answered',
+        q.visits, secs(q.screenMs), q.expectedSec, PACING[q.pacing] || ''];
+    })));
+
+    o.appendChild(reviewSection(r));
+
+    o.appendChild(el('h3', { text: 'Timeline' }));
+    var tl = el('div', { class: 'report-timeline' });
+    tl.appendChild(A.table(['Time', 'Event', 'Question', 'Detail'], r.timeline.map(function (e) {
+      var detail = e.type === 'NAV' ? 'to ' + e.to + (e.method ? ' (' + e.method + ')' : '') : e.value || (e.durationMs ? secs(e.durationMs) + ' s' : '') || e.method;
+      return [new Date(e.at).toLocaleTimeString(), EVENT[e.type] || e.type, e.q || '', detail];
+    })));
+    o.appendChild(tl);
+    o.scrollTop = 0;
+  }
+
+  function grid(pairs) {
+    return el('div', { class: 'report-grid' }, pairs.map(function (p) { return el('div', {}, [el('span', { class: 'muted', text: p[0] }), el('strong', { text: p[1] === undefined || p[1] === null ? '' : String(p[1]) })]); }));
+  }
+  function tile(label, value) { return el('div', { class: 'stat' }, [el('strong', { text: String(value) }), el('span', { text: label })]); }
+
+  // ------------------------------------------------------------------ charts (plain SVG; the question table is the table view)
+  var NS = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs, text) {
+    var n = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function barChart(values, opts) {
+    var n = values.length, W = Math.max(320, n * 22 + 60), H = 180, left = 40, bottom = 24, top = 10;
+    var max = Math.max.apply(null, values.map(function (v) { return Math.max(v.value, v.ref || 0); }).concat([opts.minMax || 1]));
+    var y = function (v) { return top + (H - top - bottom) * (1 - v / max); };
+    var bw = Math.max(6, (W - left - 10) / n - 4);
+    var root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'report-chart', role: 'img', 'aria-label': opts.label });
+    [0, max / 2, max].forEach(function (v) {
+      root.appendChild(svg('line', { x1: left, x2: W - 5, y1: y(v), y2: y(v), stroke: '#e6e6e6', 'stroke-width': 1 }));
+      root.appendChild(svg('text', { x: left - 4, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#666' }, String(Math.round(v))));
+    });
+    values.forEach(function (v, i) {
+      var x = left + 4 + i * (bw + 4), h = Math.max(0, y(0) - y(v.value));
+      var g = svg('g', {});
+      g.appendChild(svg('title', {}, v.tip));
+      // bar with a rounded data end anchored to the baseline
+      g.appendChild(svg('path', { d: 'M' + x + ',' + y(0) + 'V' + (y(0) - Math.max(0, h - 3)) + 'q0,-3 3,-3h' + (bw - 6) + 'q3,0 3,3V' + y(0) + 'Z', fill: BLUE }));
+      if (v.ref) g.appendChild(svg('line', { x1: x - 2, x2: x + bw + 2, y1: y(v.ref), y2: y(v.ref), stroke: '#191919', 'stroke-width': 2 }));
+      g.appendChild(svg('rect', { x: x - 2, y: top, width: bw + 4, height: H - top - bottom, fill: 'transparent' }));
+      root.appendChild(g);
+      if (n <= 40 || i % 5 === 4) root.appendChild(svg('text', { x: x + bw / 2, y: H - 8, 'text-anchor': 'middle', 'font-size': 10, fill: '#666' }, String(v.label)));
+    });
+    var wrap = el('div', { class: 'chart-wrap' });
+    wrap.appendChild(root);
+    if (opts.legend) wrap.appendChild(el('p', { class: 'muted chart-legend' }, opts.legend));
+    return wrap;
+  }
+  function timeChart(qs) {
+    return barChart(qs.map(function (q) {
+      return { label: q.no, value: Math.round(q.screenMs / 1000), ref: q.expectedSec, tip: 'Question ' + q.no + ': ' + secs(q.screenMs) + ' s on screen, expected ' + q.expectedSec + ' s' };
+    }), { label: 'Seconds on each question against the expected time', minMax: 10,
+      legend: [el('i', { class: 'swatch', style: 'background:' + BLUE }), ' seconds on screen   ', el('i', { class: 'swatch line' }), ' expected time'] });
+  }
+  function changeChart(qs) {
+    return barChart(qs.map(function (q) { return { label: q.no, value: q.changes, tip: 'Question ' + q.no + ': ' + q.changes + ' changes' + (q.path ? ' (' + q.path + ')' : '') }; }),
+      { label: 'Answer changes per question', minMax: 2 });
+  }
+  function splitBar(s) {
+    var idle = Math.max(0, s.totalMs - s.activeMs - s.hiddenMs);
+    var parts = [['On questions', s.activeMs, BLUE], ['Page hidden', s.hiddenMs, ORANGE], ['Other (loading, between questions, idle)', idle, GREY]];
+    var total = parts.reduce(function (t, p) { return t + p[1]; }, 0) || 1;
+    var bar = el('div', { class: 'split-bar', role: 'img', 'aria-label': parts.map(function (p) { return p[0] + ' ' + mins(p[1]); }).join(', ') });
+    parts.forEach(function (p) { if (p[1] > 0) bar.appendChild(el('span', { style: 'width:' + (p[1] * 100 / total) + '%;background:' + p[2], title: p[0] + ': ' + mins(p[1]) })); });
+    return el('div', {}, [bar, el('p', { class: 'chart-legend' }, parts.map(function (p) {
+      return el('span', {}, [el('i', { class: 'swatch', style: 'background:' + p[2] }), ' ' + p[0] + ' ' + mins(p[1]) + '   ']);
+    }))]);
+  }
+
+  // ------------------------------------------------------------------ committee review
+  function reviewSection(r) {
+    var box = el('div', { class: 'report-review' }, [el('h3', { text: 'Committee review' })]);
+    if (!r.reviews.length) box.appendChild(el('p', { class: 'muted', text: 'No entries yet.' }));
+    else box.appendChild(A.table(['When', 'By', 'Observation', 'Recommendation', 'Decision', 'Document'], r.reviews.map(function (v) {
+      return [new Date(v.at).toLocaleString(), v.by, v.observation, REVIEW[v.recommendation] ? REVIEW[v.recommendation].replace('Recommended: ', '') : '',
+        REVIEW[v.decision] ? REVIEW[v.decision].replace('Decided: ', '') : '',
+        v.documents.length ? button('Open', function () { openDoc(r, v.documents[0]); }, 'small secondary') : ''];
+    })));
+    if (!r.canReview) return box;
+    var obs = el('textarea', { rows: '3', maxlength: '4000', placeholder: 'What you observed or verified' });
+    var rec = el('select', {}, [el('option', { value: '', text: 'No recommendation' }), el('option', { value: 'CLEAR', text: 'Clear' }),
+      el('option', { value: 'FURTHER_VERIFICATION', text: 'Verify further' }), el('option', { value: 'WITHHOLD_RESULT', text: 'Withhold the result' })]);
+    var dec = r.canDecide ? el('select', {}, [el('option', { value: '', text: 'No decision yet' }), el('option', { value: 'CLEARED', text: 'Cleared' }),
+      el('option', { value: 'VERIFY_FURTHER', text: 'Verify further' }), el('option', { value: 'RESULT_TO_BE_WITHHELD', text: 'Result to be withheld' })]) : null;
+    var file = el('input', { type: 'file', accept: 'application/pdf,image/png,image/jpeg' });
+    var form = el('form', { class: 'no-print' }, [el('label', { text: 'Observation' }), obs, el('div', { class: 'grid2' }, [
+      el('div', {}, [el('label', { text: 'Recommendation' }), rec]), dec ? el('div', {}, [el('label', { text: 'Decision' }), dec]) : el('div')]),
+      el('label', { text: 'Supporting document (PDF or image, optional)' }), file, el('button', { type: 'submit', class: 'small', text: 'Add entry' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (dec && dec.value === 'RESULT_TO_BE_WITHHELD' && !A.confirmAction('Record the decision that this result is to be withheld?')) return;
+      var send = function (doc) {
+        return call('integrity.review', { examId: r.exam.examId, attemptId: r.attempt.attemptId, observation: obs.value, recommendation: rec.value,
+          decision: dec ? dec.value : '', document: doc, clientRequestId: rid() });
+      };
+      var f = file.files && file.files[0];
+      var p = f ? new Promise(function (ok, no) {
+        if (f.size > 5 * 1024 * 1024) return no({ message: 'The document is larger than 5 MB' });
+        var fr = new FileReader();
+        fr.onload = function () { ok({ fileName: f.name, base64: String(fr.result).split(',')[1] }); };
+        fr.onerror = function () { no({ message: 'Could not read the file' }); };
+        fr.readAsDataURL(f);
+      }) : Promise.resolve(undefined);
+      p.then(send).then(function () { message('Entry added.'); openReport(r.exam.examId, r.attempt.attemptId); }).catch(fail);
+    });
+    box.appendChild(form);
+    return box;
+  }
+
+  function openDoc(r, fileId) {
+    call('integrity.document', { examId: r.exam.examId, attemptId: r.attempt.attemptId, fileId: fileId }).then(function (d) {
+      var bin = atob(d.base64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      window.open(URL.createObjectURL(new Blob([bytes], { type: d.mimeType })), '_blank', 'noopener');
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------ downloads
+  function csv(name, header, rows) {
+    var cell = function (v) {
+      var s = v === null || v === undefined ? '' : String(v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s;                 // never let a spreadsheet run a cell as a formula
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var text = '﻿' + [header].concat(rows).map(function (r) { return r.map(cell).join(','); }).join('\r\n');
+    var a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function questionsCsv(r) {
+    csv('activity-' + r.student.registrationNumber + '-questions.csv',
+      ['Question', 'First answer', 'Changes', 'Path', 'Final answer', 'Key', 'Correct', 'Visits', 'Screen time s', 'Time to first answer s', 'Expected s', 'Ratio', 'Pace'],
+      r.questions.map(function (q) {
+        return [q.no, q.first, q.changes, q.path, q.final, q.key, q.final ? (q.correct ? 'yes' : 'no') : '', q.visits, secs(q.screenMs), secs(q.firstAnswerMs), q.expectedSec, q.ratio, PACING[q.pacing] || ''];
+      }));
+  }
+  function eventsCsv(r) {
+    csv('activity-' + r.student.registrationNumber + '-events.csv', ['Time', 'Event', 'Question', 'To', 'Value', 'Duration ms', 'Method'],
+      r.timeline.map(function (e) { return [e.at, EVENT[e.type] || e.type, e.q || '', e.to || '', e.value, e.durationMs, e.method]; }));
+  }
+})();
+</script>

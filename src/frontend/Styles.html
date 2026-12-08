@@ -154,8 +154,33 @@
     .exam-main { padding: 12px; }
   }
   #printArea { display: none; }
+  /* ---------- activity report ---------- */
+  body.in-report { overflow: hidden; }
+  .report-screen { position: fixed; inset: 0; z-index: 70; background: #fff; overflow: auto; padding: 16px 24px 40px; }
+  .report-bar { position: sticky; top: -16px; background: #fff; padding: 8px 0; display: flex; gap: 8px; flex-wrap: wrap; z-index: 1; border-bottom: 1px solid var(--line); }
+  .report-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; margin: 12px 0; }
+  .report-grid div { display: flex; flex-direction: column; }
+  .report-stats { grid-template-columns: repeat(4, 1fr); }
+  .report-stats .stat strong { font-size: 18px; }
+  .report-chart { width: 100%; max-width: 900px; height: auto; display: block; }
+  .chart-legend { font-size: 13px; color: var(--muted); }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; }
+  .swatch.line { height: 2px; background: #191919; vertical-align: 3px; }
+  .split-bar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; max-width: 900px; gap: 2px; background: #fff; }
+  .split-bar span { display: block; height: 100%; }
+  .report-timeline { max-height: 480px; overflow: auto; }
+  ul.compact { margin: 0; padding-left: 16px; font-size: 13px; }
+  .chip.warnchip { background: #fff6e0; color: #8a5a00; }
+  .strong { font-weight: 700; }
+  @media (max-width: 800px) { .report-grid, .report-stats { grid-template-columns: 1fr 1fr; } }
+
   @media print {
-    body > *:not(#printArea) { display: none !important; }
+    body:not(.in-report) > *:not(#printArea) { display: none !important; }
+    body.in-report > *:not(#reportScreen) { display: none !important; }
+    body.in-report { overflow: visible; }
+    .report-screen { position: static; overflow: visible; padding: 0; }
+    .report-timeline { max-height: none; overflow: visible; }
+    .no-print { display: none !important; }
     #printArea { display: block; }
     .slip { border: 1px dashed #555; padding: 12px 14px; margin: 0 0 10px; page-break-inside: avoid; font-size: 13px; }
     .slip h5 { margin: 0 0 6px; font-size: 14px; }

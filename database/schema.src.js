@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -348,21 +348,24 @@ const SHEETS = [
     about: 'Summary per attempt',
     columns: ['attempt_id!', 'org_id!', 'active_ms:number', 'inactive_ms:number', 'visits:number', 'revisits:number',
       'answer_changes:number', 'hidden_count:number', 'blur_count:number', 'fullscreen_exits:number', 'network_drops:number',
-      'avg_response_ms:number', 'computed_at:datetime'] },
+      'avg_response_ms:number', 'computed_at:datetime', 'exam_id', 'stage_id', 'student_id', 'district_id', 'mandal_id', 'school_id',
+      'class', 'total_ms:number', 'hidden_ms:number', 'offline_ms:number', 'copy_attempts:number', 'resize_count:number',
+      'sessions:number', 'answered:number', 'unanswered:number', 'rushed_count:number', 'longest_idle_ms:number',
+      'flag_count:number', 'max_severity', 'events_received:number'] },
   { file: 'ACTIVITY', name: 'QUESTION_ATTEMPT_METRICS', pk: 'metric_id', prefix: 'QAM',
     about: 'One row per student per question: screen time, first and final answer time, changes, pacing',
     columns: ['metric_id!', 'org_id!', 'attempt_id!', 'question_id!', 'visits:number', 'screen_time_ms:number',
       'time_to_first_answer_ms:number', 'time_to_final_answer_ms:number', 'changes:number', 'change_path',
       'option_select_counts:json', 'first_answer', 'final_answer', 'correct:boolean', 'expected_sec:number', 'pacing_ratio:number',
-      'pacing_category'] },
+      'pacing_category', 'question_no:number', 'stage_id', 'exam_id', 'class', 'school_id', 'final_answer_at:datetime'] },
   { file: 'ACTIVITY', name: 'INTEGRITY_FLAGS', pk: 'flag_id', prefix: 'FLG',
     about: 'Indicators raised for human review (never automatic decisions)',
     columns: ['flag_id!', 'org_id!', 'attempt_id!', 'exam_id', 'stage_id', 'district_id', 'indicator_code', 'severity',
-      'evidence:json', 'related_attempt_ids', 'rule_version'] },
+      'evidence:json', 'related_attempt_ids', 'rule_version', 'student_id', 'school_id', 'title'] },
   { file: 'ACTIVITY', name: 'INTEGRITY_REVIEWS', pk: 'review_id', prefix: 'IRV',
     about: 'Committee observations, recommendations and decisions',
     columns: ['review_id!', 'org_id!', 'flag_id', 'attempt_id', 'reviewer_user_id', 'observation', 'document_file_ids',
-      'recommendation', 'decision', 'decided_by', 'decided_at:datetime'] }
+      'recommendation', 'decision', 'decided_by', 'decided_at:datetime', 'exam_id'] }
 ];
 
 module.exports = { SHEETS, STANDARD_COLUMNS, LOG_COLUMNS, SCHEMA_VERSION };

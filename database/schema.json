@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "generatedFrom": "database/schema.src.js",
   "fileKinds": {
     "PLATFORM": "One spreadsheet for the whole platform. Never reset.",
@@ -7018,6 +7018,106 @@
           "required": false
         },
         {
+          "name": "exam_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "stage_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "student_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "district_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "mandal_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "total_ms",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "hidden_ms",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "offline_ms",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "copy_attempts",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "resize_count",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "sessions",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "answered",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "unanswered",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "rushed_count",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "longest_idle_ms",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "flag_count",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "max_severity",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "events_received",
+          "type": "number",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -7143,6 +7243,36 @@
           "required": false
         },
         {
+          "name": "question_no",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "stage_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "exam_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "class",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "final_answer_at",
+          "type": "datetime",
+          "required": false
+        },
+        {
           "name": "created_at",
           "type": "datetime",
           "required": false
@@ -7234,6 +7364,21 @@
         },
         {
           "name": "rule_version",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "student_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "school_id",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
           "type": "string",
           "required": false
         },
@@ -7330,6 +7475,11 @@
         {
           "name": "decided_at",
           "type": "datetime",
+          "required": false
+        },
+        {
+          "name": "exam_id",
+          "type": "string",
           "required": false
         },
         {

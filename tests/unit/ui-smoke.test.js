@@ -13,11 +13,12 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
   html = html.replace("<?!= include('frontend/Exams') ?>", '');
   html = html.replace("<?!= include('frontend/Exam') ?>", '');
+  html = html.replace("<?!= include('frontend/Activity') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -117,7 +118,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -318,5 +319,49 @@ describe('Screens, end to end in a simulated browser', () => {
     expect(ex.table('STUDENT_RESPONSES').find({ attempt_id: att.attempt_id }).map(r => [r.latest_answer, r.marked_for_review])).toEqual([['A', false], ['B', true]]);
     const events = ex.table('ACTIVITY_EVENTS').find({ attempt_id: att.attempt_id }).flatMap(e => e.payload.map(x => x.t));
     expect(events).toEqual(expect.arrayContaining(['START', 'Q_ENTER', 'ANSWER', 'NAV', 'REVIEW', 'Q_LEAVE', 'SUBMIT_CLICK']));
+  });
+
+  test('activity and integrity: process a sitting, open a flagged student\'s report with charts, and record a committee entry', async () => {
+    const { setup, begin, save } = require('../exam-helpers');
+    const b = setup({ ready: true, open: true });
+    const one = begin(b, 'ALPHA002', '222222');
+    const t0 = Date.now() + b.inspect.clock.offsetMs;
+    const ev = [{ t: 'START', ts: t0 }, { t: 'Q_ENTER', q: 1, ts: t0 }];
+    for (let i = 0; i < 16; i++) { ev.push({ t: 'HIDDEN', q: 1, ts: t0 + 1000 + i * 2000 }); ev.push({ t: 'VISIBLE', q: 1, d: 1000, ts: t0 + 2000 + i * 2000 }); }
+    ev.push({ t: 'ANSWER', q: 1, v: 'B', ts: t0 + 40000 }, { t: 'Q_LEAVE', q: 1, d: 45000, ts: t0 + 45000 });
+    save(b, one, 1, { 1: { v: 'B' } }, { events: ev });
+    b.ctx.api('exam.submit', { examId: b.exam.examId, attemptId: one.start.data.attemptId, sessionKey: one.start.data.sessionKey, seq: 2, answers: {} }, one.token);
+
+    const w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', b.orgs.ALPHA.admin.email); type(w, 'password', b.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    Array.from(w.document.querySelectorAll('#homeTabs button')).find(x => x.textContent === 'Activity & integrity').click();
+    await settle(12);
+    const panel = w.document.getElementById('panelActivity');
+    const sel = panel.querySelector('select');
+    sel.value = sel.options[1].value;
+    sel.dispatchEvent(new w.Event('change'));
+    await settle(12);
+    expect(panel.textContent).toContain('1 submitted · 0 processed');
+    Array.from(panel.querySelectorAll('button')).find(x => /^Process activity/.test(x.textContent)).click();
+    await settle(20);
+    expect(panel.textContent).toContain('1 submitted · 1 processed · 1 with indicators');
+    expect(panel.textContent).toContain('The exam page was left 16 times');
+    Array.from(panel.querySelectorAll('button')).find(x => x.textContent === 'Activity report').click();
+    await settle(12);
+    const rep = w.document.getElementById('reportScreen');
+    expect(rep.textContent).toContain('Examination activity report');
+    expect(rep.textContent).toContain('ALPHA002');
+    expect(rep.querySelectorAll('svg.report-chart')).toHaveLength(2);
+    expect(rep.textContent).toContain('16 times, 0.3 minPage hidden');
+    rep.querySelector('textarea').value = 'Checked with the invigilator.';
+    rep.querySelectorAll('select')[1].value = 'CLEARED';
+    rep.querySelector('form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await settle(20);
+    expect(w.document.getElementById('reportScreen').textContent).toContain('Checked with the invigilator.');
+    expect(w.document.getElementById('reportScreen').textContent).toContain('Cleared');
   });
 });

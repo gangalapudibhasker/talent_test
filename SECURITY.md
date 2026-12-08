@@ -88,7 +88,17 @@
 - "Chrome only" is checked in the browser and reported to the server; it can be bypassed by a determined
   student and is a deterrent, not a guarantee.
 
+## Phase 7 additions
+- Activity reports, the integrity list and time analysis are limited by role scope: a district administrator
+  sees only their district, an examination committee member only their assigned examination, and other
+  organisations nothing.
+- Indicators never change a result or a student's state. Decisions are recorded only by people with
+  INTEGRITY.DECIDE; reviewers without it can record observations and recommendations only.
+- Committee documents are checked by their first bytes (PDF, PNG, JPEG), limited to 5 MB, stored as confidential
+  files in the examination's folder and served only to people who may see that attempt.
+- CSV downloads guard against spreadsheet formula injection (cells starting with = + - @ are prefixed).
+
 ## Tested
-See `tests/unit/`: 129 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 139 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.
