@@ -141,7 +141,7 @@ var ResultHolds = (function () {
     var days = Number(h.review_period_days) || Config.get('HOLD_REVIEW_DAYS');
     return { text: 'Dear ' + s.name + ' (' + s.registration_number + '),\n\nYour result in ' + Titles.effective(c.exam, org) + ' is withheld while it is verified. ' +
       'You may send an explanation and any documents through the student portal (My results) within ' + days + ' days. ' +
-      'You will be informed of the decision.\n\n' + org.org_name };
+      'You will be informed of the decision.\n\n' + org.full_name };
   }
 
   /** The student's explanation (text and an optional PDF or image), while the review period is open. */

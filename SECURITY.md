@@ -117,7 +117,17 @@
   Withheld and cancelled results never receive an award.
 - `upgradeAllFiles()` adds new role permissions from the seed but never changes or re-enables existing rows.
 
+## Phase 10 additions
+- Nothing is rendered before a batch is approved. Numbers are given under the lock and never reused.
+- Certificate PDFs and signature images are confidential Drive files, never shared by link; downloads go through
+  the platform with scope checks (students: their own only).
+- The QR code is generated inside Apps Script; no certificate data goes to an outside service. The token is
+  random (128 bits); only its SHA-256 hash is stored. The public index holds only the eight public fields.
+- Only the organisation administrator manages designs and signatories. Uploaded signatures are checked by
+  content (PNG/JPEG, under 1 MB).
+- The QR library is the MIT-licensed qrcode-generator by Kazuhiko Arase (src/backend/QrCode.gs, header kept).
+
 ## Tested
-See `tests/unit/`: 153 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 161 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

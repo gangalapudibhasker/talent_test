@@ -1,0 +1,251 @@
+<script>
+/**
+ * Certificate screens (Phase 10).
+ *   Administrators: designs (Google Slides) and signatories; prepare, preview, approve and generate batches.
+ *   Coordinators: find and download certificates within their scope (one PDF or a ZIP of up to 50).
+ *   Students: My certificates.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var AWARD = { PARTICIPATION: 'Participation', FIRST: 'First prize', SECOND: 'Second prize', THIRD: 'Third prize', MERIT: 'Merit award', SPECIAL: 'Special recognition' };
+  var STATUS = { DRAFT: 'Waiting for approval', APPROVED: 'Approved, PDF not made yet', ISSUED: 'Issued', REJECTED: 'Rejected', SUSPENDED: 'Suspended', REVOKED: 'Revoked', SUPERSEDED: 'Replaced' };
+  var state = { examId: null };
+
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function field(label, input) { return el('div', {}, [el('label', { text: label }), input]); }
+  function bytes(b64) { var bin = atob(b64), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  function save(file) {
+    var a = el('a', { href: URL.createObjectURL(new Blob([bytes(file.base64)], { type: file.mimeType })), download: file.fileName || 'download' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function openPdf(file) { window.open(URL.createObjectURL(new Blob([bytes(file.base64)], { type: file.mimeType })), '_blank', 'noopener'); }
+
+  // ================================================================== staff
+  A.registerPanel({ id: 'panelCertificates', label: 'Certificates', perm: 'CERT.DOWNLOAD', load: load });
+
+  function load() {
+    var p = clear($('panelCertificates'));
+    p.appendChild(el('h3', { text: 'Certificates' }));
+    var tabs = el('div', { class: 'tabs wrap', role: 'tablist' }), inner = el('div');
+    var list = [['Find and download', findTab]];
+    if (A.can('CERT.APPROVE')) list.unshift(['Batches', batchesTab]);
+    if (A.can('CERT.TEMPLATE.MANAGE')) list.push(['Designs and signatories', designTab]);
+    list.forEach(function (t, i) {
+      var b = el('button', { type: 'button', role: 'tab', class: 'tab' + (i === 0 ? ' active' : ''), 'aria-selected': String(i === 0), text: t[0], onclick: function () {
+        Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+        b.classList.add('active'); b.setAttribute('aria-selected', 'true');
+        t[1](clear(inner));
+      } });
+      tabs.appendChild(b);
+    });
+    p.appendChild(tabs); p.appendChild(inner);
+    list[0][1](inner);
+  }
+
+  function examPicker(box, onPick) {
+    var pick = el('select', { 'aria-label': 'Examination' }, [el('option', { value: '', text: 'Loading…' })]);
+    box.appendChild(pick);
+    call('results.exams').then(function (xs) {
+      xs = xs.filter(function (e) { return e.resultsPublishedAt; });
+      clear(pick).appendChild(el('option', { value: '', text: xs.length ? 'Choose an examination…' : 'No published results yet' }));
+      xs.forEach(function (e) { pick.appendChild(el('option', { value: e.examId, text: e.examCode + ' · ' + e.title })); });
+      if (state.examId) { pick.value = state.examId; if (pick.value) onPick(pick.value); }
+    }).catch(fail);
+    pick.addEventListener('change', function () { state.examId = pick.value; if (pick.value) onPick(pick.value); });
+  }
+
+  // ------------------------------------------------------------------ batches
+  function batchesTab(box) {
+    var body = el('div');
+    examPicker(box, function (examId) { drawBatches(clear(body), examId); });
+    box.appendChild(body);
+  }
+
+  function drawBatches(box, examId) {
+    box.appendChild(el('p', { class: 'muted', text: 'Prepare a batch, look at the specimen, approve it, then generate the PDFs. Nothing is made before approval. Withheld and cancelled results get no certificate.' }));
+    box.appendChild(el('div', { class: 'actions' }, [
+      button('Prepare participation certificates', function () { prepare('PARTICIPANT'); }),
+      button('Prepare award certificates', function () { prepare('AWARDS'); }, 'small secondary')]));
+    var list = el('div');
+    box.appendChild(list);
+    function prepare(kind) {
+      call('certs.prepare', { examId: examId, kind: kind, clientRequestId: rid() }).then(function (b) { message(b.summary.count + ' certificates prepared.'); draw(); }).catch(fail);
+    }
+    function draw() {
+      call('certs.batches', { examId: examId }).then(function (bs) {
+        clear(list);
+        if (!bs.length) { list.appendChild(el('p', { class: 'muted', text: 'No batches yet.' })); return; }
+        bs.forEach(function (b) { list.appendChild(batchCard(examId, b, draw)); });
+      }).catch(fail);
+    }
+    draw();
+  }
+
+  function batchCard(examId, b, redraw) {
+    var counts = Object.keys(b.counts).map(function (k) { return b.counts[k] + ' ' + (STATUS[k] || k).toLowerCase(); }).join(' · ');
+    var awards = Object.keys(b.summary.byAward || {}).map(function (k) { return (AWARD[k] || k) + ': ' + b.summary.byAward[k]; }).join(', ');
+    var card = el('div', { class: 'card' }, [
+      el('div', { class: 'home-head' }, [el('strong', { text: (b.summary.kind === 'AWARDS' ? 'Award' : 'Participation') + ' certificates · ' + b.summary.count }),
+        el('span', { class: 'chip ' + (b.decision === 'APPROVED' ? 'ok' : b.decision === 'REJECTED' ? 'bad' : ''), text: b.decision === 'PENDING' ? 'Waiting for approval' : b.decision === 'APPROVED' ? 'Approved' : 'Rejected' })]),
+      el('p', { class: 'muted', text: awards + ' · signed by ' + b.signatories.join('; ') }),
+      el('p', { text: counts + (b.errors ? ' · ' + b.errors + ' could not be made' : '') })]);
+    if (b.remarks) card.appendChild(el('p', { class: 'muted', text: 'Remarks: ' + b.remarks }));
+    var acts = el('div', { class: 'actions' });
+    acts.appendChild(button('View specimen', function (ev) {
+      ev.target.disabled = true;
+      call('certs.preview', { examId: examId, batchId: b.batchId }).then(openPdf).catch(fail).then(function () { ev.target.disabled = false; });
+    }, 'small secondary'));
+    if (b.decision === 'PENDING') {
+      var remarks = el('input', { maxlength: '1000', placeholder: 'Reason, if rejecting' });
+      acts.appendChild(button('Approve', function () {
+        if (!A.confirmAction('Approve ' + b.summary.count + ' certificates? Each gets its permanent number now.')) return;
+        call('certs.decide', { examId: examId, batchId: b.batchId, decision: 'APPROVED', clientRequestId: rid() }).then(redraw).catch(fail);
+      }));
+      acts.appendChild(remarks);
+      acts.appendChild(button('Reject', function () { call('certs.decide', { examId: examId, batchId: b.batchId, decision: 'REJECTED', remarks: remarks.value, clientRequestId: rid() }).then(redraw).catch(fail); }, 'small secondary'));
+    }
+    if (b.counts.APPROVED) {
+      acts.appendChild(button('Generate PDFs (' + b.counts.APPROVED + ')', function (ev) {
+        ev.target.disabled = true;
+        var step = function () {
+          return call('certs.generate', { examId: examId, batchId: b.batchId, clientRequestId: rid() }).then(function (r) {
+            ev.target.textContent = r.remaining ? 'Generating… ' + r.remaining + ' to go' : 'Done';
+            if (r.remaining) return step();
+            message('Certificates generated' + (r.errors ? '; ' + r.errors + ' could not be made — check the design and press "Try again"' : '') + '.');
+          });
+        };
+        step().then(redraw).catch(fail).then(function () { ev.target.disabled = false; });
+      }));
+    }
+    if (b.errors) acts.appendChild(button('Try again', function () { call('certs.retry', { examId: examId, batchId: b.batchId, clientRequestId: rid() }).then(redraw).catch(fail); }, 'small secondary'));
+    card.appendChild(acts);
+    return card;
+  }
+
+  // ------------------------------------------------------------------ find and download
+  function findTab(box) {
+    var body = el('div');
+    examPicker(box, function (examId) { drawFind(clear(body), examId); });
+    box.appendChild(body);
+  }
+
+  function drawFind(box, examId) {
+    var text = el('input', { maxlength: '60', placeholder: 'Name, registration number or certificate number' });
+    var list = el('div');
+    var chosen = {};
+    var form = el('form', { class: 'actions' }, [text, el('button', { type: 'submit', class: 'small', text: 'Find' }),
+      button('Download chosen as ZIP', function () {
+        var ids = Object.keys(chosen);
+        if (!ids.length) return message('Tick the certificates to download', true);
+        call('certs.zip', { examId: examId, certificateIds: ids }).then(save).catch(fail);
+      }, 'small secondary')]);
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); search(); });
+    box.appendChild(form); box.appendChild(list);
+    function search() {
+      chosen = {};
+      call('certs.list', { examId: examId, text: text.value.trim(), status: 'ISSUED' }).then(function (r) {
+        clear(list).appendChild(A.table(['', 'Certificate no.', 'Reg. no.', 'Name', 'Class', 'School', 'Award', ''], r.rows.map(function (c) {
+          return [el('input', { type: 'checkbox', 'aria-label': 'Choose ' + c.certificateNo, onchange: function (ev) { if (ev.target.checked) chosen[c.certificateId] = true; else delete chosen[c.certificateId]; } }),
+            c.certificateNo, c.registrationNumber, c.name, c.class, c.school, AWARD[c.award] || c.award,
+            button('Download', function () { call('certs.download', { certificateId: c.certificateId }).then(save).catch(fail); }, 'small secondary')];
+        })));
+        if (r.total > r.rows.length) list.appendChild(el('p', { class: 'muted', text: 'Showing ' + r.rows.length + ' of ' + r.total + '.' }));
+      }).catch(fail);
+    }
+    search();
+  }
+
+  // ------------------------------------------------------------------ designs and signatories
+  function designTab(box) {
+    box.appendChild(el('h4', { text: 'Designs' }));
+    box.appendChild(el('p', { class: 'muted', text: 'A design is a Google Slides file (A4 landscape). Change colours, fonts and wording in Slides, but keep the {{…}} placeholders and the image boxes named LOGO, QR, SIGNATURE_1–3 (alt text title). After editing, press "I edited it" so new certificates record the new version.' }));
+    var dl = el('div');
+    box.appendChild(dl);
+    box.appendChild(el('div', { class: 'actions' }, [
+      button('Create ready-made participation design', function () { call('certs.templateCreate', { type: 'PARTICIPANT', clientRequestId: rid() }).then(drawDesigns).catch(fail); }, 'small secondary'),
+      button('Create ready-made award design', function () { call('certs.templateCreate', { type: 'AWARD', clientRequestId: rid() }).then(drawDesigns).catch(fail); }, 'small secondary')]));
+    var link = el('input', { placeholder: 'Link of your own Google Slides design', maxlength: '300' });
+    var type = el('select', {}, [el('option', { value: 'PARTICIPANT', text: 'Participation' }), el('option', { value: 'AWARD', text: 'Award' })]);
+    box.appendChild(el('div', { class: 'actions' }, [link, type, button('Use my design', function () {
+      call('certs.templateRegister', { link: link.value, type: type.value, name: 'Own design', clientRequestId: rid() }).then(function () { link.value = ''; drawDesigns(); }).catch(fail);
+    }, 'small secondary')]));
+    function drawDesigns() {
+      call('certs.templates').then(function (ts) {
+        clear(dl).appendChild(A.table(['Name', 'For', 'Version', ''], ts.map(function (t) {
+          return [t.name, t.type === 'AWARD' ? 'Awards' : 'Participation', t.version, el('div', {}, [
+            el('a', { href: t.editUrl, target: '_blank', rel: 'noopener', text: 'Open in Slides' }), ' ',
+            button('I edited it', function () { call('certs.templateBump', { templateId: t.templateId, clientRequestId: rid() }).then(function () { message('New version recorded.'); drawDesigns(); }).catch(fail); }, 'small secondary'),
+            button('Stop using', function () { if (A.confirmAction('Stop using this design? Issued certificates are not affected.')) call('certs.templateRetire', { templateId: t.templateId, clientRequestId: rid() }).then(drawDesigns).catch(fail); }, 'small secondary')])];
+        })));
+      }).catch(fail);
+    }
+    drawDesigns();
+
+    box.appendChild(el('h4', { text: 'Signatories' }));
+    box.appendChild(el('p', { class: 'muted', text: 'Up to three authorised signatories per level appear on a certificate, in the order given. A certificate keeps the signatories it was made with.' }));
+    var sl = el('div');
+    box.appendChild(sl);
+    function drawSigners() {
+      call('certs.signatories').then(function (ss) {
+        clear(sl);
+        ss.forEach(function (s) { sl.appendChild(signerForm(s, drawSigners)); });
+        sl.appendChild(signerForm(null, drawSigners));
+      }).catch(fail);
+    }
+    drawSigners();
+  }
+
+  function signerForm(s, redraw) {
+    var name = el('input', { maxlength: '100', value: s ? s.name : '' }), desig = el('input', { maxlength: '100', value: s ? s.designation : '' });
+    var orgn = el('input', { maxlength: '150', value: s ? s.organisation : '' }), order = el('input', { type: 'number', min: '1', max: '9', value: s ? String(s.order) : '1' });
+    var lvOrg = el('input', { type: 'checkbox', checked: !s || s.levels.indexOf('ORG') !== -1 ? 'checked' : null });
+    var lvDst = el('input', { type: 'checkbox', checked: s && s.levels.indexOf('DISTRICT') !== -1 ? 'checked' : null });
+    var auth = el('input', { type: 'checkbox', checked: !s || s.authorised ? 'checked' : null });
+    var img = el('input', { type: 'file', accept: 'image/png,image/jpeg' });
+    var form = el('form', { class: 'card' }, [el('h4', { text: s ? s.name : 'New signatory' }),
+      el('div', { class: 'grid2' }, [field('Name', name), field('Designation', desig), field('Organisation (optional)', orgn), field('Order', order)]),
+      el('div', {}, [el('label', { class: 'inline' }, [lvOrg, ' Signs organisation-level certificates']), el('label', { class: 'inline' }, [lvDst, ' Signs district-level certificates']),
+        el('label', { class: 'inline' }, [auth, ' Authorised'])]),
+      field(s && s.hasImage ? 'Replace signature image (PNG or JPEG, under 1 MB)' : 'Signature image (PNG or JPEG, under 1 MB)', img),
+      el('button', { type: 'submit', class: 'small', text: s ? 'Save' : 'Add signatory' })]);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var f = img.files && img.files[0];
+      var p = f ? new Promise(function (ok, no) {
+        var fr = new FileReader();
+        fr.onload = function () { ok({ base64: String(fr.result).split(',')[1] }); };
+        fr.onerror = function () { no({ message: 'Could not read the image' }); };
+        fr.readAsDataURL(f);
+      }) : Promise.resolve(undefined);
+      p.then(function (image) {
+        var levels = [];
+        if (lvOrg.checked) levels.push('ORG');
+        if (lvDst.checked) levels.push('DISTRICT');
+        return call('certs.signatorySave', { signatoryId: s ? s.signatoryId : undefined, name: name.value, designation: desig.value, organisation: orgn.value,
+          order: Number(order.value), levels: levels, authorised: auth.checked, image: image, clientRequestId: rid() });
+      }).then(function () { message('Saved.'); redraw(); }).catch(fail);
+    });
+    return form;
+  }
+
+  // ================================================================== students
+  A.registerPanel({ id: 'panelMyCertificates', label: 'My certificates', perm: 'CERT.DOWNLOAD_OWN', load: function () {
+    var p = clear($('panelMyCertificates'));
+    p.appendChild(el('h3', { text: 'My certificates' }));
+    var box = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
+    p.appendChild(box);
+    call('certs.mine').then(function (list) {
+      clear(box);
+      if (!list.length) { box.appendChild(el('p', { class: 'muted', text: 'No certificates yet.' })); return; }
+      list.forEach(function (c) {
+        box.appendChild(el('div', { class: 'card' }, [el('strong', { text: AWARD[c.award] || c.award }), el('p', { text: c.examTitle }),
+          el('p', { class: 'muted', text: 'Certificate no. ' + c.certificateNo }),
+          button('Download PDF', function () { call('certs.downloadOwn', { certificateId: c.certificateId }).then(save).catch(fail); })]));
+      });
+    }).catch(function (e) { clear(box).appendChild(el('p', { class: 'error', text: e.message })); });
+  } });
+})();
+</script>

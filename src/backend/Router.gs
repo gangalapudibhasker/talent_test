@@ -845,6 +845,107 @@ var Router = (function () {
       validate: function (p) { str(p, 'examId', true, 20); },
       handler: function (ctx) { return Selection.list(ctx.session, ctx.payload.examId); }
     },
+    // ------------------------------------------------------------ certificates (Phase 10)
+    'certs.templates': {
+      permission: 'CERT.APPROVE',
+      handler: function (ctx) { return CertificateTemplates.list(ctx.session); }
+    },
+    'certs.templateCreate': {
+      permission: 'CERT.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'type', true, 20); },
+      handler: function (ctx) { return CertificateTemplates.createDefault(ctx.session, ctx.payload.type); }
+    },
+    'certs.templateRegister': {
+      permission: 'CERT.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'type', true, 20); str(p, 'link', true, 300); str(p, 'name', false, 80); },
+      handler: function (ctx) { return CertificateTemplates.register(ctx.session, ctx.payload); }
+    },
+    'certs.templateBump': {
+      permission: 'CERT.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'templateId', true, 20); },
+      handler: function (ctx) { return CertificateTemplates.bump(ctx.session, ctx.payload.templateId); }
+    },
+    'certs.templateRetire': {
+      permission: 'CERT.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'templateId', true, 20); },
+      handler: function (ctx) { return CertificateTemplates.retire(ctx.session, ctx.payload.templateId); }
+    },
+    'certs.signatories': {
+      permission: 'CERT.APPROVE',
+      handler: function (ctx) { return Signatures.list(ctx.session); }
+    },
+    'certs.signatorySave': {
+      permission: 'CERT.TEMPLATE.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'signatoryId', false, 20); str(p, 'name', true, 100); str(p, 'designation', false, 100); str(p, 'organisation', false, 150);
+        str(p, 'validFrom', false, 40); str(p, 'validTo', false, 40);
+        if (!Array.isArray(p.levels) || p.levels.length > 2) throw new AppError('VALIDATION_FAILED', 'levels must be a list');
+        if (p.image) str(p.image, 'base64', true, 1500000);
+      },
+      handler: function (ctx) { return Signatures.upsert(ctx.session, ctx.payload); }
+    },
+    'certs.signatoryImage': {
+      permission: 'CERT.TEMPLATE.MANAGE',
+      validate: function (p) { str(p, 'signatoryId', true, 20); },
+      handler: function (ctx) { return Signatures.image(ctx.session, ctx.payload.signatoryId); }
+    },
+    'certs.prepare': {
+      permission: 'CERT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'kind', true, 12); str(p, 'districtId', false, 20); str(p, 'schoolId', false, 20); },
+      handler: function (ctx) { return Certificates.prepare(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'certs.batches': {
+      permission: 'CERT.APPROVE',
+      validate: function (p) { str(p, 'examId', true, 20); },
+      handler: function (ctx) { return Certificates.batches(ctx.session, ctx.payload.examId); }
+    },
+    'certs.preview': {
+      permission: 'CERT.APPROVE',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Certificates.preview(ctx.session, ctx.payload.examId, ctx.payload.batchId); }
+    },
+    'certs.decide': {
+      permission: 'CERT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'batchId', true, 20); str(p, 'decision', true, 10); str(p, 'remarks', false, 1000); },
+      handler: function (ctx) { var p = ctx.payload; return Certificates.decide(ctx.session, p.examId, p.batchId, p.decision, p.remarks); }
+    },
+    'certs.generate': {
+      permission: 'CERT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Certificates.generate(ctx.session, ctx.payload.examId, ctx.payload.batchId); }
+    },
+    'certs.retry': {
+      permission: 'CERT.APPROVE', write: true,
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Certificates.retry(ctx.session, ctx.payload.examId, ctx.payload.batchId); }
+    },
+    'certs.list': {
+      permission: 'CERT.DOWNLOAD',
+      validate: function (p) { str(p, 'examId', true, 20); str(p, 'status', false, 12); str(p, 'schoolId', false, 20); str(p, 'batchId', false, 20); str(p, 'text', false, 60); },
+      handler: function (ctx) { return Certificates.list(ctx.session, ctx.payload.examId, ctx.payload); }
+    },
+    'certs.download': {
+      permission: 'CERT.DOWNLOAD',
+      validate: function (p) { str(p, 'certificateId', true, 20); },
+      handler: function (ctx) { return Certificates.download(ctx.session, ctx.payload.certificateId); }
+    },
+    'certs.zip': {
+      permission: 'CERT.DOWNLOAD',
+      validate: function (p) {
+        str(p, 'examId', true, 20);
+        if (!Array.isArray(p.certificateIds) || p.certificateIds.length > 50) throw new AppError('VALIDATION_FAILED', 'Choose up to 50 certificates');
+      },
+      handler: function (ctx) { return Certificates.zip(ctx.session, ctx.payload.examId, ctx.payload.certificateIds); }
+    },
+    'certs.mine': {
+      permission: 'CERT.DOWNLOAD_OWN',
+      handler: function (ctx) { return Certificates.mine(ctx.session); }
+    },
+    'certs.downloadOwn': {
+      permission: 'CERT.DOWNLOAD_OWN',
+      validate: function (p) { str(p, 'certificateId', true, 20); },
+      handler: function (ctx) { return Certificates.download(ctx.session, ctx.payload.certificateId); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

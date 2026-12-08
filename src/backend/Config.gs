@@ -78,7 +78,13 @@ var Config = (function () {
     // Results (Phase 8)
     RESULT_BATCH: 100,                  // attempts scored per "Compute results" call
     HOLD_REVIEW_DAYS: 7,                // default days a student has to send an explanation after a result is withheld
-    TIE_BREAKERS: ['FEWER_INCORRECT', 'LESS_ACTIVE_TIME', 'EARLIER_SUBMISSION']   // allowed rules (plus SECTION:<name>)
+    TIE_BREAKERS: ['FEWER_INCORRECT', 'LESS_ACTIVE_TIME', 'EARLIER_SUBMISSION'],  // allowed rules (plus SECTION:<name>)
+
+    // Certificates (Phase 10)
+    CERT_RENDER_BATCH: 15,              // certificates rendered per "Generate PDFs" call (each takes a few seconds)
+    CERT_ZIP_MAX: 50,                   // certificates in one ZIP download
+    CERT_MAX_SIGNATORIES: 3,
+    CERT_LEVEL_TEXT: { ORG: 'State level', DISTRICT: 'District level' }   // wording printed for each level
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

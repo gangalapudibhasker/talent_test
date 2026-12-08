@@ -93,6 +93,8 @@ describe('Results, withheld results and the shortlist', () => {
     expect(ctx.api('results.explain', { examId: b.exam.examId, text: 'I sat near my friend but wrote my own answers.' }, t4).ok).toBe(true);
     const notice = ctx.api('holds.notice', { examId: b.exam.examId, holdId: h.data.holdId }, district).data.text;
     expect(notice).toMatch(/withheld while it is verified/);
+    expect(notice).toMatch(/ALPHA Test Organisation$/);
+    expect(notice).toMatch(/ALPHA Test Organisation$/);
     expect(notice).not.toMatch(/classmate|adjacent/);
     expect(b.merit().rows.find(x => x.registrationNumber === 'ALPHA004')).toEqual(expect.objectContaining({ status: 'WITHHELD', rank: null, score: null }));
 

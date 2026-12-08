@@ -124,12 +124,19 @@ function makeServices(options) {
         return makeBlob(rec.bytes, rec.mime, rec.name);
       },
       getAs: (mime) => {
+        if (rec.kind === 'slides' && mime === 'application/pdf') {
+          if (!rec.closed) throw new Error('Export of a presentation that was not saved and closed');
+          // The fake PDF holds the text and image boxes of every slide, so tests can read what was printed.
+          const pages = rec.data.slides.map(sl => sl.elements.map(e => e.image ? '[image ' + e.title + ' ' + e.image + ']' : e.text || '').filter(Boolean).join(' | '));
+          return makeBlob('%PDF-1.4 slides ' + JSON.stringify(pages), 'application/pdf', rec.name + '.pdf');
+        }
         if (rec.kind !== 'gdoc' || mime !== 'application/pdf') throw new Error('getAs only faked for Google Doc to PDF');
         return makeBlob(Array.from(Buffer.from('%PDF-1.4 converted from ' + rec.name)), 'application/pdf', rec.name + '.pdf');
       },
       makeCopy: (name, folder) => {
         const copy = { id: newId(rec.kind === 'blob' ? 'fi' : 'ss'), name, kind: rec.kind, parent: folder ? folder.getId() : rec.parent };
         if (rec.kind === 'blob') { copy.bytes = rec.bytes.slice(); copy.mime = rec.mime; }
+        else if (rec.kind === 'slides') { copy.id = newId('sl'); copy.data = JSON.parse(JSON.stringify(rec.data)); copy.data.slides.forEach(sl => { sl.id = 's' + (++elementSeq); }); }
         else copy.data = { sheets: rec.data.sheets.map(s => { const n = new FakeSheet(s.name); n.data = JSON.parse(JSON.stringify(s.data)); return n; }) };
         files.set(copy.id, copy);
         return fileObj(copy);
@@ -147,6 +154,60 @@ function makeServices(options) {
       }
     }
   };
+  // ---------------------------------------------------------------- Slides (only what certificates use)
+  // Styling calls (fonts, colours, borders, alignment) are accepted and ignored through a chainable stand-in.
+  const chain = new Proxy(function () {}, { get: () => chain, apply: () => chain });
+  let elementSeq = 0;
+  function slideObj(pres, sl) {
+    const el = (e) => ({
+      getObjectId: () => e.id, getTitle: () => e.title || '', setTitle: (t) => { e.title = t; return el(e); },
+      remove: () => { sl.elements = sl.elements.filter(x => x !== e); },
+      getText: () => { if (e.text === undefined) throw new Error('not a text shape'); return { asString: () => e.text, getTextStyle: () => chain, getParagraphStyle: () => chain, setText: (t) => { e.text = t; } }; },
+      replaceWithImage: (blob) => { e.image = blob.getContentType() + ':' + blob.getBytes().length; delete e.text; },
+      getFill: () => chain, getBorder: () => chain
+    });
+    return {
+      getObjectId: () => sl.id,
+      getPageElements: () => sl.elements.map(el),
+      getShapes: () => sl.elements.map(el),
+      insertShape: (type, l, t, w, h) => { const e = { id: 'e' + (++elementSeq), shape: type }; sl.elements.push(e); return el(e); },
+      insertTextBox: (text) => { const e = { id: 'e' + (++elementSeq), text }; sl.elements.push(e); return el(e); },
+      replaceAllText: (find, value) => { sl.elements.forEach(e => { if (typeof e.text === 'string') e.text = e.text.split(find).join(value); }); },
+      remove: () => { pres.data.slides = pres.data.slides.filter(x => x !== sl); },
+      duplicate: () => { const c = JSON.parse(JSON.stringify(sl)); c.id = 's' + (++elementSeq); pres.data.slides.push(c); return slideObj(pres, c); }
+    };
+  }
+  const SlidesApp = {
+    ShapeType: { RECTANGLE: 'RECTANGLE' },
+    ParagraphAlignment: { CENTER: 'CENTER' },
+    openById: (id) => {
+      const rec = files.get(id);
+      if (!rec || rec.kind !== 'slides') throw new Error('No presentation ' + id);
+      rec.closed = false;
+      return {
+        getId: () => rec.id,
+        getSlides: () => rec.data.slides.map(sl => slideObj(rec, sl)),
+        appendSlide: (slide) => {
+          const src = [...files.values()].filter(f => f.kind === 'slides').flatMap(f => f.data.slides).find(x => x.id === slide.getObjectId());
+          const c = JSON.parse(JSON.stringify(src)); c.id = 's' + (++elementSeq);
+          rec.data.slides.push(c);
+          return slideObj(rec, c);
+        },
+        saveAndClose: () => { rec.closed = true; }
+      };
+    }
+  };
+  const Slides = {
+    Presentations: {
+      create: (resource) => {
+        const r = { id: newId('sl'), name: resource.title, kind: 'slides', parent: 'root', pageSize: resource.pageSize,
+          data: { slides: [{ id: 's' + (++elementSeq), elements: [{ id: 'e' + (++elementSeq), text: 'Click to add title' }] }] } };
+        files.set(r.id, r);
+        return { presentationId: r.id };
+      }
+    }
+  };
+
   const DriveApp = {
     createFolder: (name) => folderObj(files.get('root')).createFolder(name),
     getFolderById: (id) => { const r = files.get(id); if (!r || r.kind !== 'folder') throw new Error('No folder ' + id); return folderObj(r); },
@@ -201,12 +262,18 @@ function makeServices(options) {
       const pad = (n) => String(n).padStart(2, '0');
       if (fmt === 'yyyy-MM-dd') return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
       if (fmt === 'H') return String(d.getUTCHours());
+      if (fmt === 'dd-MM-yyyy') return pad(d.getUTCDate()) + '-' + pad(d.getUTCMonth() + 1) + '-' + d.getUTCFullYear();
       throw new Error('formatDate pattern not faked: ' + fmt);
     },
     sleep: () => {},
     base64Decode: (s) => Array.from(Buffer.from(String(s), 'base64')).map(b => (b > 127 ? b - 256 : b)),
     base64Encode: (bytes) => Buffer.from(bytes.map(b => (b < 0 ? b + 256 : b))).toString('base64'),
-    newBlob: (bytes, mime, name) => makeBlob(bytes, mime, name)
+    newBlob: (bytes, mime, name) => makeBlob(bytes, mime, name),
+    zip: (blobs, name) => {
+      // A readable stand-in for a ZIP: the file names and sizes, one per line.
+      const listing = blobs.map(b => b.getName() + ' ' + b.getBytes().length).join('\n');
+      return makeBlob('PK-FAKE\n' + listing, 'application/zip', name);
+    }
   };
   const sentMail = [];
   const mail = { quota: options.mailQuota === undefined ? 100 : options.mailQuota };
@@ -244,7 +311,7 @@ function makeServices(options) {
   const HtmlService = { XFrameOptionsMode: { DEFAULT: 'DEFAULT' } };
 
   return {
-    globals: { SpreadsheetApp, DriveApp, Drive, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },
+    globals: { SpreadsheetApp, DriveApp, Drive, SlidesApp, Slides, CacheService, PropertiesService, LockService, Utilities, MailApp, ScriptApp, Session, Logger, HtmlService },
     inspect: { files, clock, sentMail, mail, triggers, logs, lockState, users, cacheStore }
   };
 }

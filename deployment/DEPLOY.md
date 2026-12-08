@@ -51,6 +51,11 @@ Each push rebuilds the schema files first. `npm test` must pass before any push.
 `appsscript.json` enables the Drive API (v3) advanced service, used to convert Word papers to PDF. It works on
 personal Gmail accounts. On the first run after this update, Apps Script asks for permission again; accept it.
 
+## 6a. Slides advanced service (v0.10.0)
+
+`appsscript.json` also enables the Google Slides API (v1), used to create A4 certificate designs. Accept the
+new permission when Apps Script asks.
+
 ## 7. Before the first live exam
 
 Read `deployment/LOAD.md` and hold a rehearsal mock test with real devices. After updating to v0.6.0 run

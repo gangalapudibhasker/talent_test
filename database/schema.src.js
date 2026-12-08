@@ -24,7 +24,7 @@
  * A trailing "!" marks the column as required.
  */
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 const STANDARD_COLUMNS = ['created_at:datetime', 'created_by', 'updated_at:datetime', 'updated_by', 'row_version:number', 'status'];
 const LOG_COLUMNS = ['created_at:datetime', 'created_by'];
@@ -190,11 +190,12 @@ const SHEETS = [
     about: 'Every certificate ever issued; never overwritten',
     columns: ['certificate_id!', 'org_id!', 'certificate_no', 'student_id!', 'exam_id!', 'stage_id', 'level', 'certificate_type',
       'award_category', 'template_id', 'template_version:number', 'signatory_ids', 'pdf_file_id', 'issue_status', 'supersedes_id',
-      'issued_at:datetime'] },
+      'issued_at:datetime', 'batch_id', 'attempt_id', 'selection_id', 'class', 'district_id', 'mandal_id', 'school_id', 'token_hash',
+      'approved_by', 'approved_at:datetime', 'status_reason', 'render_error'] },
   { file: 'CORE', name: 'CERTIFICATE_APPROVALS', pk: 'approval_id', prefix: 'CAP',
     about: 'Approval decisions for certificate batches',
     columns: ['approval_id!', 'org_id!', 'batch_id', 'certificate_ids:json', 'requested_by', 'approved_by', 'decision',
-      'decided_at:datetime', 'remarks'] },
+      'decided_at:datetime', 'remarks', 'exam_id', 'summary:json', 'district_id'] },
   { file: 'CORE', name: 'CERTIFICATE_VERIFICATION_LOGS', pk: 'log_id', prefix: 'CVL', log: true,
     about: 'Every public verification check',
     columns: ['log_id!', 'org_id!', 'certificate_id', 'result', 'checked_at:datetime'] },

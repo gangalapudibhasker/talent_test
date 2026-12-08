@@ -13,7 +13,7 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews', 'Certificates'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
   html = html.replace("<?!= include('frontend/Exams') ?>", '');
@@ -21,6 +21,7 @@ function renderPage(vars) {
   html = html.replace("<?!= include('frontend/Activity') ?>", '');
   html = html.replace("<?!= include('frontend/Results') ?>", '');
   html = html.replace("<?!= include('frontend/Interviews') ?>", '');
+  html = html.replace("<?!= include('frontend/Certificates') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -120,7 +121,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'Certificates', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -152,7 +153,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['My tests', 'My results', 'My account']);
+    expect(tabs).toEqual(['My tests', 'My results', 'My certificates', 'My account']);
   });
 
   test('an organisation administrator registers a student through the form and a PIN slip prints', async () => {
@@ -527,5 +528,57 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle(12);
     expect(w.document.getElementById('panelMyResults').textContent).toContain('First prize');
     expect(w.document.getElementById('panelMyResults').textContent).toContain('Room 4');
+  });
+
+  test('certificates: prepare, approve and generate from the screen; the student downloads their certificate', async () => {
+    const { writtenExam } = require('../exam-helpers');
+    const b = writtenExam();
+    const { ctx, admin } = b;
+    const E = b.exam.examId;
+    b.close();
+    const runId = b.compute().data.run.runId;
+    ctx.api('results.approve', { examId: E, runId }, admin);
+    ctx.api('results.publish', { examId: E, runId }, admin);
+    ctx.api('certs.templateCreate', { type: 'PARTICIPANT' }, admin);
+    ctx.api('certs.signatorySave', { name: 'President Person', designation: 'President', levels: ['ORG'], image: { base64: Buffer.from([0x89, 0x50, 0x4E, 0x47, 1, 2]).toString('base64') } }, admin);
+    const btn = (root, text) => Array.from(root.querySelectorAll('button')).find(x => x.textContent === text || x.textContent.indexOf(text) === 0);
+
+    let w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', b.orgs.ALPHA.admin.email); type(w, 'password', b.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    btn(w.document.getElementById('homeTabs'), 'Certificates').click();
+    await settle(12);
+    const p = w.document.getElementById('panelCertificates');
+    const sel = p.querySelector('select');
+    sel.value = E; sel.dispatchEvent(new w.Event('change'));
+    await settle(12);
+    btn(p, 'Prepare participation certificates').click();
+    await settle(16);
+    expect(p.textContent).toContain('Participation certificates · 4');
+    expect(p.textContent).toContain('signed by President Person, President');
+    btn(p, 'Approve').click();
+    await settle(16);
+    btn(p, 'Generate PDFs').click();
+    await settle(40);
+    expect(p.textContent).toContain('4 issued');
+
+    w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    type(w, 'regNo', 'ALPHA001'); type(w, 'pin', '123450');
+    submit(w, 'studentForm');
+    await settle(12);
+    btn(w.document.getElementById('homeTabs'), 'My certificates').click();
+    await settle(12);
+    const mp = w.document.getElementById('panelMyCertificates');
+    expect(mp.textContent).toContain('Certificate no. ALPHA-ORG-T0001-');
+    w.URL.createObjectURL = () => 'blob:certificate';
+    let downloaded = null;
+    w.HTMLAnchorElement.prototype.click = function () { downloaded = this.getAttribute('download'); };
+    btn(mp, 'Download PDF').click();
+    await settle(12);
+    expect(downloaded).toMatch(/^ALPHA-ORG-T0001-\d{6}\.pdf$/);
   });
 });
