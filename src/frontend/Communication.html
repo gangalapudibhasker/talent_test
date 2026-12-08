@@ -1,0 +1,426 @@
+<script>
+/**
+ * Student communication screens (Phase 12).
+ *   Overview    counts: addresses, messages by status, group messages, today's email quota.
+ *   Send        choose template, examination and students -> prepare -> look at counts and preview -> confirm -> send.
+ *   Batches     send next, pause, resume, cancel, retry failed, recipients and resend.
+ *   Groups      WhatsApp groups and assisted sharing (copy, open group, share link, "I have shared it").
+ *   Students    one student's communication history and email preference.
+ *   Templates   English / Telugu templates with placeholders and live preview.
+ *   Settings    sender name, reply-to, batch size, daily reserve, certificate delivery.
+ */
+(function () {
+  'use strict';
+  var A = window.App;
+  var $ = A.$, el = A.el, clear = A.clear, call = A.call, message = A.message, rid = A.rid;
+  var CAT = { REGISTRATION: 'Registration', EXAMINATION: 'Examination', RESULT: 'Result', CERTIFICATE: 'Certificate', GENERAL: 'General' };
+  var STATE = { PREPARED: 'Waiting for confirmation', QUEUED: 'Sending', PAUSED: 'Paused', DONE: 'Finished', CANCELLED: 'Cancelled' };
+  var MSG = { WAITING: 'Waiting', SENDING: 'Sending', SENT: 'Sent (accepted by Gmail)', FAILED: 'Failed', CANCELLED: 'Not sent', UNKNOWN: 'Unknown – may have gone' };
+  var WHO = {
+    STUDENTS: [['ALL', 'All students'], ['VERIFIED', 'Verified students'], ['PENDING', 'Students not yet verified']],
+    EXAM: [['REGISTERED', 'Everyone registered'], ['SUBMITTED', 'Those who submitted'], ['NOT_SUBMITTED', 'Those who have not submitted']],
+    RESULTS: [['ALL', 'All participants'], ['WINNERS', 'Winners only'], ['SHORTLISTED', 'Shortlisted only']],
+    CERTIFICATES: [['ALL', 'All issued certificates'], ['PARTICIPANT', 'Participation certificates'], ['WINNER', 'Award certificates']]
+  };
+  var cache = { exams: null };
+
+  function button(text, onclick, cls) { return el('button', { type: 'button', class: cls || 'small', text: text, onclick: onclick }); }
+  function fail(e) { message(e.message, true); }
+  function field(label, input) { return el('div', {}, [el('label', { text: label }), input]); }
+  function when(iso) { return iso ? new Date(iso).toLocaleString() : ''; }
+  function sourceOf(category, examId) {
+    if (category === 'RESULT') return 'RESULTS';
+    if (category === 'CERTIFICATE') return 'CERTIFICATES';
+    if (category === 'EXAMINATION') return 'EXAM';
+    if (category === 'REGISTRATION') return 'STUDENTS';
+    return examId ? 'EXAM' : 'STUDENTS';
+  }
+  function options(sel, list, placeholder) {
+    clear(sel);
+    if (placeholder) sel.appendChild(el('option', { value: '', text: placeholder }));
+    list.forEach(function (o) { sel.appendChild(el('option', { value: o[0], text: o[1] })); });
+    return sel;
+  }
+  function exams() {
+    if (cache.exams) return Promise.resolve(cache.exams);
+    return call('comms.exams').then(function (x) { cache.exams = x; return x; });
+  }
+  function copy(text) {
+    var done = function () { message('Copied.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    else fallback();
+    function fallback() {
+      var t = el('textarea', {}, []); t.value = text; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); done(); } catch (e) { message('Select the text and copy it.', true); }
+      t.remove();
+    }
+  }
+
+  A.registerPanel({ id: 'panelCommunication', label: 'Communication', perm: 'NOTIFY.VIEW', load: load });
+
+  function load() {
+    cache.exams = null;
+    var p = clear($('panelCommunication'));
+    p.appendChild(el('h3', { text: 'Communication' }));
+    var tabs = el('div', { class: 'tabs wrap', role: 'tablist' }), inner = el('div');
+    var list = [['Overview', overviewTab]];
+    if (A.can('NOTIFY.SEND')) list.push(['Send emails', sendTab]);
+    list.push(['Batches', batchesTab], ['Groups', groupsTab], ['Students', studentsTab]);
+    if (A.can('NOTIFY.TEMPLATE.MANAGE')) list.push(['Templates', templatesTab], ['Settings', settingsTab]);
+    list.forEach(function (t, i) {
+      var b = el('button', { type: 'button', role: 'tab', class: 'tab' + (i === 0 ? ' active' : ''), 'aria-selected': String(i === 0), text: t[0], onclick: function () {
+        Array.prototype.forEach.call(tabs.children, function (x) { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+        b.classList.add('active'); b.setAttribute('aria-selected', 'true');
+        t[1](clear(inner));
+      } });
+      tabs.appendChild(b);
+    });
+    p.appendChild(tabs); p.appendChild(inner);
+    list[0][1](inner);
+  }
+
+  // ------------------------------------------------------------------ overview
+  function overviewTab(box) {
+    var pick = el('select', { 'aria-label': 'Examination' });
+    var out = el('div', {}, [el('p', { class: 'muted', text: 'Loading…' })]);
+    box.appendChild(el('div', { class: 'actions' }, [pick])); box.appendChild(out);
+    exams().then(function (xs) { options(pick, xs.map(function (e) { return [e.examId, e.examCode + ' · ' + e.title]; }), 'All examinations'); }).catch(fail);
+    pick.addEventListener('change', draw);
+    draw();
+    function tile(label, value) { return el('div', { class: 'card' }, [el('strong', { text: String(value) }), el('p', { class: 'muted', text: label })]); }
+    function draw() {
+      call('comms.dashboard', { examId: pick.value || undefined }).then(function (d) {
+        var m = d.messages || {};
+        clear(out).appendChild(el('div', { class: 'grid' }, [
+          tile('Students in your area', d.students), tile('With a usable email', d.emails.valid), tile('Without email', d.emails.none),
+          tile('Email not valid', d.emails.invalid), tile('Asked not to receive emails', d.emails.optedOut),
+          tile('Emails sent', m.SENT || 0), tile('Waiting to be sent', m.WAITING || 0), tile('Failed', m.FAILED || 0), tile('Unknown', m.UNKNOWN || 0),
+          tile('Result emails sent', (d.sentByCategory || {}).RESULT || 0), tile('Certificate emails sent', (d.sentByCategory || {}).CERTIFICATE || 0),
+          tile('Group messages prepared', d.groups.prepared), tile('Group messages shared by hand', d.groups.sharedByHand),
+          tile('Emails left today (Gmail limit)', d.quota.remainingToday), tile('Batches needing attention', d.batchesWaiting)]));
+        out.appendChild(el('p', { class: 'muted', text: d.note }));
+      }).catch(function (e) { clear(out).appendChild(el('p', { class: 'error', text: e.message })); });
+    }
+  }
+
+  // ------------------------------------------------------------------ send
+  function sendTab(box) {
+    var tpl = el('select', { 'aria-label': 'Template' }), exam = el('select', { 'aria-label': 'Examination' }), who = el('select', { 'aria-label': 'Who' });
+    var cls = el('select', { 'aria-label': 'Class' }), delivery = options(el('select', { 'aria-label': 'Certificate delivery' }), [['LINK', 'Link to log in and download'], ['ATTACH', 'Attach the PDF']]);
+    var regs = el('textarea', { rows: '2', placeholder: 'Optional: registration numbers, one per line or separated by commas (to send to particular students only)' });
+    options(cls, [], 'All classes'); A.fillClasses(cls);
+    var deliveryRow = field('Certificate', delivery);
+    var result = el('div');
+    var templates = [];
+    box.appendChild(el('p', { class: 'muted', text: 'Each family receives only its own information. Nothing is sent until you confirm.' }));
+    box.appendChild(el('div', { class: 'grid' }, [field('Template', tpl), field('Examination', exam), field('Send to', who), field('Class', cls), deliveryRow]));
+    box.appendChild(regs);
+    box.appendChild(el('div', { class: 'actions' }, [button('Prepare', prepare, '')]));
+    box.appendChild(result);
+    Promise.all([call('comms.templates'), exams()]).then(function (r) {
+      templates = r[0].templates.filter(function (t) { return t.channel === 'EMAIL' && t.active; });
+      options(tpl, templates.map(function (t) { return [t.templateId, (CAT[t.category] || t.category) + ' · ' + t.name + (t.language === 'te' ? ' (Telugu)' : '')]; }), 'Choose a template…');
+      options(exam, r[1].map(function (e) { return [e.examId, e.examCode + ' · ' + e.title + (e.resultsPublished ? '' : ' (results not published)')]; }), 'No examination');
+      refresh();
+    }).catch(fail);
+    tpl.addEventListener('change', refresh); exam.addEventListener('change', refresh);
+    function current() { return templates.filter(function (t) { return t.templateId === tpl.value; })[0]; }
+    function refresh() {
+      var t = current();
+      var src = sourceOf(t ? t.category : '', exam.value);
+      options(who, WHO[src]);
+      deliveryRow.style.display = t && t.category === 'CERTIFICATE' ? '' : 'none';
+    }
+    function prepare() {
+      var t = current();
+      if (!t) { message('Choose a template.', true); return; }
+      var list = regs.value.split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      call('comms.prepare', { templateId: t.templateId, examId: exam.value || undefined, who: who.value, class: cls.value || undefined,
+        delivery: t.category === 'CERTIFICATE' ? delivery.value : undefined, registrationNumbers: list.length ? list : undefined, clientRequestId: rid() })
+        .then(function (r) { showPrepared(result, r); }).catch(fail);
+    }
+  }
+
+  function showPrepared(box, r) {
+    clear(box);
+    var c = r.counts;
+    box.appendChild(el('div', { class: 'card' }, [
+      el('h4', { text: c.valid + ' email' + (c.valid === 1 ? '' : 's') + ' ready to send' }),
+      el('p', { text: 'Chosen: ' + c.selected + ' · no email: ' + c.noEmail + ' · email not valid: ' + c.invalidEmail + ' · asked not to receive: ' + c.optedOut +
+        ' · already sent before: ' + c.alreadySent + (c.held ? ' · result withheld: ' + c.held : '') }),
+      el('p', { class: 'muted', text: 'Today Gmail allows ' + r.quota.usableToday + ' more emails (' + r.quota.reserve + ' kept for sign-in codes). ' +
+        (r.batchId ? 'This batch will take about ' + r.quota.estimatedDays + ' day' + (r.quota.estimatedDays === 1 ? '' : 's') + '.' : '') })]));
+    if (r.problems.length) {
+      box.appendChild(el('h4', { text: 'Students who will not receive it' }));
+      box.appendChild(A.table(['Reg. no.', 'Name', 'Why'], r.problems.map(function (x) { return [x.registrationNumber, x.name, x.reason]; })));
+    }
+    if (!r.batchId) { box.appendChild(el('p', { class: 'muted', text: 'Nothing to send.' })); return; }
+    box.appendChild(el('h4', { text: 'Preview' }));
+    r.preview.forEach(function (m) {
+      box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'muted', text: 'To ' + m.to }), el('strong', { text: m.subject }),
+        el('pre', { class: 'wrap', text: m.text || m.note })]));
+    });
+    box.appendChild(el('div', { class: 'actions' }, [
+      button('Confirm and queue ' + c.valid + ' email' + (c.valid === 1 ? '' : 's'), function () {
+        if (!A.confirmAction('Queue ' + c.valid + ' emails? They will be sent in small batches within the daily Gmail limit.')) return;
+        call('comms.confirm', { batchId: r.batchId, expectedCount: c.valid, clientRequestId: rid() }).then(function () {
+          return call('comms.send', { batchId: r.batchId, clientRequestId: rid() });
+        }).then(function (s) { clear(box).appendChild(el('p', { text: sentText(s) + ' Open Batches to send the rest.' })); }).catch(fail);
+      }, ''),
+      button('Cancel', function () { call('comms.batchState', { batchId: r.batchId, action: 'CANCEL', clientRequestId: rid() }).then(function () { clear(box); message('Cancelled.'); }).catch(fail); }, 'secondary')]));
+  }
+
+  function sentText(s) {
+    return s.sent + ' sent' + (s.failed ? ', ' + s.failed + ' failed' : '') + (s.cancelled ? ', ' + s.cancelled + ' not sent (no longer valid)' : '') + '; ' + s.waiting + ' waiting.' +
+      (s.quotaStopped ? ' Today\'s email limit is reached; the rest go automatically in the next hours or days.' : '');
+  }
+
+  // ------------------------------------------------------------------ batches
+  function batchesTab(box) {
+    var list = el('div'), detail = el('div');
+    box.appendChild(list); box.appendChild(detail);
+    draw();
+    function draw() {
+      call('comms.batches').then(function (rows) {
+        clear(list);
+        if (!rows.length) { list.appendChild(el('p', { class: 'muted', text: 'No email batches yet.' })); return; }
+        list.appendChild(A.table(['Prepared', 'Template', 'Examination', 'State', 'Sent', 'Waiting', 'Failed', ''], rows.map(function (b) {
+          var q = b.queue;
+          var acts = [button('Details', function () { showDetail(b.batchId); }, 'small secondary')];
+          if (A.can('NOTIFY.SEND')) {
+            if (b.state === 'QUEUED') acts.push(button('Send next', function () { act('comms.send', b.batchId); }), button('Pause', function () { state(b.batchId, 'PAUSE'); }, 'small secondary'));
+            if (b.state === 'PAUSED') acts.push(button('Resume', function () { state(b.batchId, 'RESUME'); }));
+            if (['PREPARED', 'QUEUED', 'PAUSED'].indexOf(b.state) !== -1) acts.push(button('Cancel', function () { if (A.confirmAction('Cancel the emails not yet sent?')) state(b.batchId, 'CANCEL'); }, 'small danger'));
+            if (q.FAILED) acts.push(button('Retry failed', function () { act('comms.retry', b.batchId); }, 'small secondary'));
+          }
+          return [when(b.preparedAt), (CAT[b.category] || b.category) + ' · ' + b.templateName, b.examTitle, STATE[b.state] || b.state,
+            q.SENT || 0, q.WAITING || 0, (q.FAILED || 0) + (q.UNKNOWN ? ' (+' + q.UNKNOWN + ' unknown)' : ''), el('div', {}, acts)];
+        })));
+      }).catch(fail);
+    }
+    function act(action, batchId) {
+      call(action, { batchId: batchId, clientRequestId: rid() }).then(function (r) {
+        message(r.requeued !== undefined ? r.requeued + ' put back in the queue.' : sentText(r)); draw();
+      }).catch(fail);
+    }
+    function state(batchId, action) { call('comms.batchState', { batchId: batchId, action: action, clientRequestId: rid() }).then(function () { draw(); }).catch(fail); }
+    function showDetail(batchId) {
+      call('comms.batch', { batchId: batchId }).then(function (d) {
+        clear(detail).appendChild(el('h4', { text: (CAT[d.category] || d.category) + ' · ' + d.templateName + ' · ' + (STATE[d.state] || d.state) }));
+        if (d.state === 'PREPARED' && A.can('NOTIFY.SEND')) detail.appendChild(button('Confirm and queue ' + d.counts.valid, function () {
+          call('comms.confirm', { batchId: batchId, expectedCount: d.counts.valid, clientRequestId: rid() }).then(function () { draw(); showDetail(batchId); }).catch(fail);
+        }, ''));
+        detail.appendChild(A.table(['Reg. no.', 'Name', 'Email', 'State', 'Tries', 'Problem', ''], d.recipients.map(function (r) {
+          var re = A.can('NOTIFY.SEND') && ['FAILED', 'UNKNOWN', 'SENT', 'CANCELLED'].indexOf(r.state) !== -1 ? button('Resend', function () {
+            if (r.state === 'SENT' && !A.confirmAction('This email was already sent. Send it again?')) return;
+            call('comms.resend', { notificationId: r.notificationId, clientRequestId: rid() }).then(function (x) {
+              return call('comms.send', { batchId: x.batchId, clientRequestId: rid() });
+            }).then(function (s) { message(sentText(s)); draw(); showDetail(batchId); }).catch(fail);
+          }, 'small secondary') : '';
+          return [r.registrationNumber, r.name, r.email, MSG[r.state] || r.state, r.attempts, r.error, re];
+        })));
+        if (d.problemList.length) {
+          detail.appendChild(el('h4', { text: 'Not included' }));
+          detail.appendChild(A.table(['Reg. no.', 'Name', 'Why'], d.problemList.map(function (x) { return [x.registrationNumber, x.name, x.reason]; })));
+        }
+      }).catch(fail);
+    }
+  }
+
+  // ------------------------------------------------------------------ groups
+  function groupsTab(box) {
+    var list = el('div'), work = el('div');
+    box.appendChild(el('p', { class: 'muted', text: 'Group messages are shared by you: the platform prepares the text, you paste it into the WhatsApp group. ' +
+      'Use groups only for common announcements; marks, ranks and certificates go to each family by email.' }));
+    box.appendChild(list); box.appendChild(work);
+    var templates = [];
+    Promise.all([call('groups.list'), call('comms.templates'), exams()]).then(function (r) {
+      templates = r[1].templates.filter(function (t) { return t.channel === 'GROUP' && t.active; });
+      draw(r[0], r[2]);
+    }).catch(fail);
+    function draw(g, xs) {
+      clear(list);
+      list.appendChild(A.table(['Group', 'Level', 'Examination', 'Purpose', ''], g.groups.map(function (x) {
+        return [x.name + (x.active ? '' : ' (off)'), x.level, x.examTitle, x.purpose, el('div', {}, [
+          A.can('NOTIFY.SEND') && x.active ? button('Prepare message', function () { prepareFor(x, xs); }) : null,
+          A.can('NOTIFY.SEND') ? button('Edit', function () { form(x, xs); }, 'small secondary') : null])];
+      })));
+      if (A.can('NOTIFY.SEND')) list.appendChild(button('Add a group', function () { form(null, xs); }, 'secondary'));
+      list.appendChild(el('h4', { text: 'Messages prepared' }));
+      var msgs = el('div'); list.appendChild(msgs);
+      call('groups.messages').then(function (rows) {
+        if (!rows.length) { msgs.appendChild(el('p', { class: 'muted', text: 'None yet.' })); return; }
+        msgs.appendChild(A.table(['Prepared', 'Group', 'Message', 'Shared by hand'], rows.map(function (m) {
+          return [when(m.preparedAt), m.groupName, m.text, m.sharedAt ? when(m.sharedAt) : (A.can('NOTIFY.SEND') ? button('I have shared it', function () { markShared(m.logId); }, 'small secondary') : 'Not yet')];
+        })));
+      }).catch(fail);
+    }
+    function reload() { Promise.all([call('groups.list'), exams()]).then(function (r) { draw(r[0], r[1]); }).catch(fail); }
+    function markShared(logId) { call('groups.shared', { logId: logId, clientRequestId: rid() }).then(function () { message('Recorded as shared.'); reload(); }).catch(fail); }
+    function form(g, xs) {
+      var name = el('input', { maxlength: '120', value: g ? g.name : '' }), link = el('input', { maxlength: '300', value: g ? g.link : '', placeholder: 'https://chat.whatsapp.com/…' });
+      var level = options(el('select'), [['STATE', 'State'], ['DISTRICT', 'District'], ['MANDAL', 'Mandal'], ['SCHOOL', 'School'], ['EXAMINATION', 'Examination'], ['WINNERS', 'Winners'], ['TEACHERS', 'Teachers / coordinators']]);
+      var exam = options(el('select'), xs.map(function (e) { return [e.examId, e.examCode + ' · ' + e.title]; }), 'Any examination');
+      var dist = el('input', { maxlength: '20', value: g ? g.districtId : '', placeholder: 'District ID (optional)' });
+      var purpose = el('input', { maxlength: '300', value: g ? g.purpose : '' });
+      var active = el('input', { type: 'checkbox' }); active.checked = !g || g.active;
+      if (g) { level.value = g.level; exam.value = g.examId; }
+      clear(work).appendChild(el('form', { class: 'card' }, [el('h4', { text: g ? 'Edit group' : 'Add a group' }),
+        el('div', { class: 'grid' }, [field('Name', name), field('Group link', link), field('Level', level), field('Examination', exam), field('District', dist), field('Purpose', purpose)]),
+        el('label', {}, [active, ' Active']),
+        el('div', { class: 'actions' }, [el('button', { type: 'submit', text: 'Save' })])]));
+      work.querySelector('form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        call('groups.save', { groupId: g ? g.groupId : undefined, name: name.value, link: link.value, level: level.value, examId: exam.value || undefined,
+          districtId: dist.value.trim() || undefined, purpose: purpose.value, active: active.checked, clientRequestId: rid() })
+          .then(function () { clear(work); message('Saved.'); reload(); }).catch(fail);
+      });
+    }
+    function prepareFor(g, xs) {
+      var tpl = options(el('select', { 'aria-label': 'Template' }), templates.map(function (t) { return [t.templateId, (CAT[t.category] || t.category) + ' · ' + t.name]; }), 'Choose a template…');
+      var exam = options(el('select', { 'aria-label': 'Examination' }), xs.map(function (e) { return [e.examId, e.examCode + ' · ' + e.title]; }), 'Group\'s examination');
+      var out = el('div');
+      clear(work).appendChild(el('div', { class: 'card' }, [el('h4', { text: 'Message for ' + g.name }), el('div', { class: 'grid' }, [field('Template', tpl), field('Examination', exam)]),
+        button('Prepare', function () {
+          call('groups.prepare', { groupId: g.groupId, templateId: tpl.value, examId: exam.value || undefined, clientRequestId: rid() }).then(function (r) {
+            clear(out).appendChild(el('pre', { class: 'wrap', text: r.text }));
+            out.appendChild(el('div', { class: 'actions' }, [
+              button('Copy message', function () { copy(r.text); }),
+              el('a', { class: 'button small secondary', href: r.groupLink, target: '_blank', rel: 'noopener', text: 'Open group' }),
+              el('a', { class: 'button small secondary', href: r.shareUrl, target: '_blank', rel: 'noopener', text: 'Share via WhatsApp' }),
+              button('I have shared it', function () { markShared(r.logId); clear(work); }, 'small')]));
+            out.appendChild(el('p', { class: 'muted', text: r.note }));
+          }).catch(fail);
+        }, ''), out]));
+    }
+  }
+
+  // ------------------------------------------------------------------ one student
+  function studentsTab(box) {
+    var text = el('input', { maxlength: '60', placeholder: 'Name or registration number' }), list = el('div'), detail = el('div');
+    var f = el('form', { class: 'actions' }, [text, el('button', { type: 'submit', class: 'small', text: 'Find' })]);
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      call('students.search', { text: text.value.trim(), limit: 20 }).then(function (r) {
+        clear(list).appendChild(A.table(['Reg. no.', 'Name', 'Class', ''], r.students.map(function (s) {
+          return [s.registrationNumber, s.name, s.class, button('Communication', function () { show(s.studentId); }, 'small secondary')];
+        })));
+      }).catch(fail);
+    });
+    box.appendChild(f); box.appendChild(list); box.appendChild(detail);
+    function show(studentId) {
+      call('comms.history', { studentId: studentId }).then(function (h) {
+        clear(detail).appendChild(el('h4', { text: h.student.name + ' · ' + h.student.registrationNumber }));
+        detail.appendChild(el('p', { text: h.address.email ? 'Emails go to ' + h.address.email : 'No usable email address – correct it in the student record.' }));
+        if (A.can('NOTIFY.SEND')) {
+          var allow = el('input', { type: 'checkbox' }); allow.checked = h.preferences.emailPermission;
+          detail.appendChild(el('div', { class: 'actions' }, [el('label', {}, [allow, ' The family agrees to receive emails']),
+            button('Save', function () {
+              call('comms.prefsSave', { studentId: studentId, emailPermission: allow.checked, preferredChannel: h.preferences.preferredChannel, groupId: h.preferences.groupId || undefined, clientRequestId: rid() })
+                .then(function () { message('Saved.'); }).catch(fail);
+            }, 'small secondary')]));
+        }
+        detail.appendChild(el('h4', { text: 'Emails' }));
+        if (!h.emails.length) detail.appendChild(el('p', { class: 'muted', text: 'No emails yet.' }));
+        else detail.appendChild(A.table(['When', 'Kind', 'Examination', 'To', 'State', 'Subject', ''], h.emails.map(function (m) {
+          var details = el('details', {}, [el('summary', { text: m.subject || '(not sent)' }), el('pre', { class: 'wrap', text: m.text || m.error })]);
+          var re = A.can('NOTIFY.SEND') && ['FAILED', 'UNKNOWN', 'SENT', 'CANCELLED'].indexOf(m.status) !== -1 ? button('Resend', function () {
+            call('comms.resend', { notificationId: m.notificationId, clientRequestId: rid() }).then(function (x) { return call('comms.send', { batchId: x.batchId, clientRequestId: rid() }); })
+              .then(function (s) { message(sentText(s)); show(studentId); }).catch(fail);
+          }, 'small secondary') : '';
+          return [when(m.at), (CAT[m.category] || m.category) + (m.attachment ? ' · PDF' : ''), m.examTitle, m.to, (MSG[m.status] || m.status) + (m.error ? ' – ' + m.error : ''), details, re];
+        })));
+        detail.appendChild(el('h4', { text: 'Messages to their groups' }));
+        detail.appendChild(h.groups.length ? A.table(['Prepared', 'Group', 'Shared by hand'], h.groups.map(function (g) { return [when(g.preparedAt), g.groupName, g.sharedAt ? when(g.sharedAt) : 'Not yet']; }))
+          : el('p', { class: 'muted', text: 'None.' }));
+      }).catch(fail);
+    }
+  }
+
+  // ------------------------------------------------------------------ templates
+  function templatesTab(box) {
+    var list = el('div'), editor = el('div');
+    box.appendChild(list); box.appendChild(editor);
+    var info = null;
+    draw();
+    function draw() {
+      call('comms.templates').then(function (r) {
+        info = r;
+        clear(list).appendChild(A.table(['Name', 'Kind', 'Channel', 'Language', 'Version', 'On', ''], r.templates.map(function (t) {
+          return [t.name, CAT[t.category] || t.category, t.channel === 'GROUP' ? 'Group message' : 'Email', t.language === 'te' ? 'Telugu' : 'English', t.version, t.active ? 'Yes' : 'No',
+            el('div', {}, [button('Edit', function () { edit(t); }, 'small secondary'), button('Duplicate', function () { call('comms.templateDuplicate', { templateId: t.templateId, clientRequestId: rid() }).then(draw).catch(fail); }, 'small secondary'),
+              button(t.active ? 'Switch off' : 'Switch on', function () { call('comms.templateActive', { templateId: t.templateId, active: !t.active, clientRequestId: rid() }).then(draw).catch(fail); }, 'small secondary')])];
+        })));
+        list.appendChild(button('New template', function () { edit(null); }, 'secondary'));
+      }).catch(fail);
+    }
+    function edit(t) {
+      var name = el('input', { maxlength: '120', value: t ? t.name : '' });
+      var category = el('input', { maxlength: '30', value: t ? t.category : 'GENERAL', list: 'commsCategories' });
+      var channel = options(el('select'), [['EMAIL', 'Email (one family at a time)'], ['GROUP', 'Group message (common information only)']]);
+      var language = options(el('select'), [['en', 'English'], ['te', 'Telugu']]);
+      var subject = el('input', { maxlength: '200', value: t ? t.subject : '' });
+      var body = el('textarea', { rows: '12', maxlength: '5000' }); body.value = t ? t.body : '';
+      if (t) { channel.value = t.channel; channel.disabled = true; language.value = t.language; }
+      var chips = el('div', { class: 'actions wrap' }), prev = el('div', { class: 'card' });
+      var dl = el('datalist', { id: 'commsCategories' }, info.categories.map(function (c) { return el('option', { value: c }); }));
+      clear(editor).appendChild(el('div', { class: 'card' }, [el('h4', { text: t ? 'Edit template (version ' + t.version + ')' : 'New template' }), dl,
+        el('div', { class: 'grid' }, [field('Name', name), field('Kind (or your own code)', category), field('Channel', channel), field('Language', language)]),
+        field('Subject', subject), field('Message', body), el('p', { class: 'muted', text: 'Placeholders (click to insert):' }), chips,
+        el('div', { class: 'actions' }, [button('Save', save, '')]), el('h4', { text: 'Preview with sample values' }), prev]));
+      var timer = null;
+      [name, category, channel, language, subject, body].forEach(function (x) { x.addEventListener('input', later); x.addEventListener('change', later); });
+      later();
+      function allowed() {
+        var p = info.placeholders, c = category.value.trim().toUpperCase();
+        if (channel.value === 'GROUP') return p.common;
+        return p.common.concat(p.personal, p.byCategory[c] || []).filter(function (x, i, a) { return a.indexOf(x) === i; });
+      }
+      function later() {
+        clear(chips);
+        allowed().forEach(function (ph) { chips.appendChild(button('{{' + ph + '}}', function () { insert('{{' + ph + '}}'); }, 'small secondary')); });
+        subject.parentNode.style.display = channel.value === 'GROUP' ? 'none' : '';
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          call('comms.templatePreview', { category: category.value.trim().toUpperCase(), channel: channel.value, language: language.value, subject: subject.value, body: body.value })
+            .then(function (p) {
+              clear(prev);
+              if (p.problem) prev.appendChild(el('p', { class: 'error', text: p.problem }));
+              if (channel.value !== 'GROUP') prev.appendChild(el('strong', { text: p.subject }));
+              prev.appendChild(el('pre', { class: 'wrap', lang: language.value, text: p.text }));
+            }).catch(function () { /* preview is best effort */ });
+        }, 400);
+      }
+      function insert(text) {
+        var s = body.selectionStart || body.value.length;
+        body.value = body.value.substring(0, s) + text + body.value.substring(body.selectionEnd || s);
+        body.focus(); later();
+      }
+      function save() {
+        call('comms.templateSave', { templateId: t ? t.templateId : undefined, name: name.value, category: category.value.trim().toUpperCase(), channel: channel.value,
+          language: language.value, subject: subject.value, body: body.value, clientRequestId: rid() })
+          .then(function () { message('Saved.'); clear(editor); draw(); }).catch(fail);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ settings
+  function settingsTab(box) {
+    call('comms.settings').then(function (s) {
+      var sender = el('input', { maxlength: '80', value: s.senderName }), reply = el('input', { maxlength: '120', value: s.replyTo, type: 'email' });
+      var size = el('input', { type: 'number', min: '1', max: '50', value: String(s.batchSize) }), reserve = el('input', { type: 'number', min: '0', max: '50', value: String(s.dailyReserve) });
+      var deliv = options(el('select'), [['LINK', 'Link to log in and download'], ['ATTACH', 'Attach the PDF']]); deliv.value = s.certDelivery;
+      var f = el('form', { class: 'card' }, [el('div', { class: 'grid' }, [field('Sender name', sender), field('Reply-to address', reply), field('Emails per press / per hour', size),
+        field('Emails kept back each day for sign-in codes', reserve), field('Certificates by default', deliv)]),
+        el('p', { class: 'muted', text: 'Emails left today: ' + s.quotaToday + '. A personal Gmail account can email about 100 recipients a day. Group messages: assisted sharing (no automatic sending).' }),
+        el('div', { class: 'actions' }, [el('button', { type: 'submit', text: 'Save' })])]);
+      f.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        call('comms.settingsSave', { senderName: sender.value, replyTo: reply.value, batchSize: size.value, dailyReserve: reserve.value, certDelivery: deliv.value, clientRequestId: rid() })
+          .then(function () { message('Saved.'); }).catch(fail);
+      });
+      box.appendChild(f);
+    }).catch(fail);
+  }
+})();
+</script>

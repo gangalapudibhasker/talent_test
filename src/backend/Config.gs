@@ -88,7 +88,15 @@ var Config = (function () {
 
     // Public certificate verification (Phase 11)
     VERIFY_PER_MINUTE: 300,             // checks per minute across the whole platform
-    VERIFY_PER_NUMBER_HOUR: 30          // checks of one certificate number or QR token per hour
+    VERIFY_PER_NUMBER_HOUR: 30,         // checks of one certificate number or QR token per hour
+
+    // Student communication (Phase 12). A personal Gmail account may email about 100 recipients a day.
+    COMMS_DAILY_RECIPIENTS: 100,        // used only to estimate how many days a batch takes
+    COMMS_BATCH_SIZE: 20,               // emails per "Send next" press or hourly run (setting can change it, 1-50)
+    COMMS_DAILY_RESERVE: 10,            // kept back each day for sign-in codes and activation links
+    COMMS_MAX_RECIPIENTS: 5000,         // recipients in one prepared batch
+    COMMS_MAX_ATTEMPTS: 3,              // tries before a failed email stays failed
+    COMMS_SEND_BUDGET_MS: 25000         // time spent sending in one run
   };
 
   function props() { return PropertiesService.getScriptProperties(); }

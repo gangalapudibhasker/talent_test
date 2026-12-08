@@ -962,6 +962,134 @@ var Router = (function () {
       validate: function (p) { str(p, 'certificateId', true, 20); },
       handler: function (ctx) { return CertificateVerification.history(ctx.session, ctx.payload.certificateId); }
     },
+    // ------------------------------------------------------------ student communication (Phase 12)
+    'comms.exams': {
+      permission: 'NOTIFY.VIEW',
+      handler: function (ctx) { return Comms.exams(ctx.session); }
+    },
+    'comms.dashboard': {
+      permission: 'NOTIFY.VIEW',
+      validate: function (p) { str(p, 'examId', false, 20); },
+      handler: function (ctx) { return Comms.dashboard(ctx.session, ctx.payload.examId); }
+    },
+    'comms.templates': {
+      permission: 'NOTIFY.VIEW',
+      handler: function (ctx) { return CommTemplates.list(ctx.session); }
+    },
+    'comms.templateSave': {
+      permission: 'NOTIFY.TEMPLATE.MANAGE', write: true,
+      validate: function (p) {
+        str(p, 'templateId', false, 20); str(p, 'name', true, 120); str(p, 'category', true, 30); str(p, 'channel', true, 10);
+        str(p, 'language', true, 5); str(p, 'subject', false, 200); bigText(p.body, 5000);
+      },
+      handler: function (ctx) { return CommTemplates.save(ctx.session, ctx.payload); }
+    },
+    'comms.templateActive': {
+      permission: 'NOTIFY.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'templateId', true, 20); },
+      handler: function (ctx) { return CommTemplates.setActive(ctx.session, ctx.payload.templateId, ctx.payload.active === true); }
+    },
+    'comms.templateDuplicate': {
+      permission: 'NOTIFY.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'templateId', true, 20); },
+      handler: function (ctx) { return CommTemplates.duplicate(ctx.session, ctx.payload.templateId); }
+    },
+    'comms.templatePreview': {
+      permission: 'NOTIFY.VIEW',
+      validate: function (p) { str(p, 'category', false, 30); str(p, 'channel', false, 10); str(p, 'language', false, 5); str(p, 'subject', false, 200); bigText(p.body, 5000); },
+      handler: function (ctx) { return CommTemplates.preview(ctx.session, ctx.payload); }
+    },
+    'comms.settings': {
+      permission: 'NOTIFY.VIEW',
+      handler: function (ctx) { return Comms.settings(ctx.session); }
+    },
+    'comms.settingsSave': {
+      permission: 'NOTIFY.TEMPLATE.MANAGE', write: true,
+      validate: function (p) { str(p, 'senderName', false, 80); str(p, 'replyTo', false, 120); str(p, 'batchSize', false, 3); str(p, 'dailyReserve', false, 3); str(p, 'certDelivery', false, 10); },
+      handler: function (ctx) { return Comms.saveSettings(ctx.session, ctx.payload); }
+    },
+    'comms.prepare': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) {
+        str(p, 'templateId', true, 20); str(p, 'examId', false, 20); str(p, 'who', false, 20); str(p, 'districtId', false, 20); str(p, 'mandalId', false, 20);
+        str(p, 'schoolId', false, 20); str(p, 'class', false, 2); str(p, 'delivery', false, 10);
+        if (p.studentIds !== undefined && (!Array.isArray(p.studentIds) || p.studentIds.length > 500)) throw new AppError('VALIDATION_FAILED', 'Choose up to 500 students');
+        if (p.registrationNumbers !== undefined && (!Array.isArray(p.registrationNumbers) || p.registrationNumbers.length > 500 ||
+          p.registrationNumbers.some(function (x) { return typeof x !== 'string' || x.length > 30; }))) throw new AppError('VALIDATION_FAILED', 'Give up to 500 registration numbers');
+      },
+      handler: function (ctx) { return Comms.prepare(ctx.session, ctx.payload); }
+    },
+    'comms.confirm': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'batchId', true, 20); if (typeof p.expectedCount !== 'number') throw new AppError('VALIDATION_FAILED', 'expectedCount is required'); },
+      handler: function (ctx) { return Comms.confirm(ctx.session, ctx.payload.batchId, ctx.payload.expectedCount); }
+    },
+    'comms.batchState': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'batchId', true, 20); str(p, 'action', true, 10); },
+      handler: function (ctx) { return Comms.setState(ctx.session, ctx.payload.batchId, ctx.payload.action); }
+    },
+    'comms.send': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Comms.process(ctx.session, ctx.payload.batchId); }
+    },
+    'comms.retry': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Comms.retryFailed(ctx.session, ctx.payload.batchId); }
+    },
+    'comms.resend': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'notificationId', true, 20); },
+      handler: function (ctx) { return Comms.resend(ctx.session, ctx.payload.notificationId); }
+    },
+    'comms.batches': {
+      permission: 'NOTIFY.VIEW',
+      handler: function (ctx) { return Comms.batches(ctx.session); }
+    },
+    'comms.batch': {
+      permission: 'NOTIFY.VIEW',
+      validate: function (p) { str(p, 'batchId', true, 20); },
+      handler: function (ctx) { return Comms.batchDetail(ctx.session, ctx.payload.batchId); }
+    },
+    'comms.history': {
+      permission: 'NOTIFY.VIEW',
+      validate: function (p) { str(p, 'studentId', true, 20); },
+      handler: function (ctx) { return Comms.history(ctx.session, ctx.payload.studentId); }
+    },
+    'comms.prefsSave': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'studentId', true, 20); str(p, 'preferredChannel', false, 10); str(p, 'groupId', false, 20); },
+      handler: function (ctx) { return Comms.savePrefs(ctx.session, ctx.payload.studentId, ctx.payload); }
+    },
+    'groups.list': {
+      permission: 'NOTIFY.VIEW',
+      handler: function (ctx) { return WhatsLink.list(ctx.session); }
+    },
+    'groups.save': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) {
+        str(p, 'groupId', false, 20); str(p, 'name', true, 120); str(p, 'link', true, 300); str(p, 'examId', false, 20); str(p, 'level', false, 20);
+        str(p, 'districtId', false, 20); str(p, 'mandalId', false, 20); str(p, 'schoolId', false, 20); str(p, 'purpose', false, 300);
+      },
+      handler: function (ctx) { return WhatsLink.save(ctx.session, ctx.payload); }
+    },
+    'groups.prepare': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'groupId', true, 20); str(p, 'templateId', true, 20); str(p, 'examId', false, 20); },
+      handler: function (ctx) { return WhatsLink.prepare(ctx.session, ctx.payload); }
+    },
+    'groups.shared': {
+      permission: 'NOTIFY.SEND', write: true,
+      validate: function (p) { str(p, 'logId', true, 20); },
+      handler: function (ctx) { return WhatsLink.shared(ctx.session, ctx.payload.logId); }
+    },
+    'groups.messages': {
+      permission: 'NOTIFY.VIEW',
+      validate: function (p) { str(p, 'groupId', false, 20); },
+      handler: function (ctx) { return WhatsLink.messages(ctx.session, ctx.payload.groupId); }
+    },
     'titles.preview': {
       permission: 'EXAM.MANAGE',
       validate: function (p) { str(p, 'academicYear', true, 12); },

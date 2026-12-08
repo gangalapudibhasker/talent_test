@@ -13,7 +13,7 @@ const FRONT = path.resolve(__dirname, '../../src/frontend');
 function renderPage(vars) {
   let html = fs.readFileSync(path.join(FRONT, 'Index.html'), 'utf8');
   html = html.replace("<?!= include('frontend/Styles') ?>", fs.readFileSync(path.join(FRONT, 'Styles.html'), 'utf8'));
-  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews', 'Certificates'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
+  const body = ['CutterLogic', 'JavaScript', 'Papers', 'Exams', 'Exam', 'Activity', 'Results', 'Interviews', 'Certificates', 'Communication'].map(n => fs.readFileSync(path.join(FRONT, n + '.html'), 'utf8').replace(/^<script>|<\/script>\s*$/g, '')).join('\n');
   html = html.replace("<?!= include('frontend/CutterLogic') ?>", '');
   html = html.replace("<?!= include('frontend/Papers') ?>", '');
   html = html.replace("<?!= include('frontend/Exams') ?>", '');
@@ -22,6 +22,7 @@ function renderPage(vars) {
   html = html.replace("<?!= include('frontend/Results') ?>", '');
   html = html.replace("<?!= include('frontend/Interviews') ?>", '');
   html = html.replace("<?!= include('frontend/Certificates') ?>", '');
+  html = html.replace("<?!= include('frontend/Communication') ?>", '');
   html = html.replace("<?!= include('frontend/JavaScript') ?>", '<script>window.__START__ = function () {' + body + '};</script>');
   html = html.replace('<?= appName ?>', 'Talent Test Platform');
   html = html.replace('<?!= JSON.stringify(orgCode) ?>', JSON.stringify(vars.orgCode || ''));
@@ -121,7 +122,7 @@ describe('Screens, end to end in a simulated browser', () => {
     await settle();
     expect(visible(w, 'homeCard')).toBe(true);
     const tabs = Array.from(w.document.querySelectorAll('#homeTabs button')).map(b => b.textContent);
-    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'Certificates', 'My account']);
+    expect(tabs).toEqual(['Profile', 'Users', 'Students', 'Import', 'Question bank', 'Question papers', 'Examinations', 'Activity & integrity', 'Results', 'Interviews', 'Certificates', 'Communication', 'My account']);
     expect(w.document.body.textContent).not.toMatch(/Mathematics/);
 
     // 4. Add a district administrator through the Users screen
@@ -580,5 +581,57 @@ describe('Screens, end to end in a simulated browser', () => {
     btn(mp, 'Download PDF').click();
     await settle(12);
     expect(downloaded).toMatch(/^ALPHA-ORG-T0001-\d{6}\.pdf$/);
+  });
+  test('communication: result emails prepared, confirmed and sent from the screen; a group message is prepared for sharing', async () => {
+    const { writtenExam } = require('../exam-helpers');
+    const b = writtenExam();
+    const { ctx, admin } = b;
+    const E = b.exam.examId;
+    b.close();
+    const runId = b.compute().data.run.runId;
+    ctx.api('results.approve', { examId: E, runId }, admin);
+    ctx.api('results.publish', { examId: E, runId }, admin);
+    const d = ctx.Db.forOrg(b.orgs.ALPHA.org.org_id);
+    d.table('STUDENT_CONTACTS').insert({ student_id: b.orgs.ALPHA.student.id, contact_type: 'GUARDIAN', name: 'Parent', email: 'parent1@example.invalid' }, 'test');
+    ctx.Db.reset();
+    b.inspect.sentMail.length = 0;
+    const btn = (root, text) => Array.from(root.querySelectorAll('button')).find(x => x.textContent === text || x.textContent.indexOf(text) === 0);
+    const choose = (sel, match) => { const o = Array.from(sel.options).find(x => x.textContent.indexOf(match) !== -1); sel.value = o.value; sel.dispatchEvent(new sel.ownerDocument.defaultView.Event('change')); };
+
+    const w = openPage(b, { orgCode: 'ALPHA' });
+    await settle();
+    w.document.getElementById('tabStaff').click();
+    type(w, 'email', b.orgs.ALPHA.admin.email); type(w, 'password', b.orgs.ALPHA.admin.password);
+    submit(w, 'staffForm');
+    await settle();
+    btn(w.document.getElementById('homeTabs'), 'Communication').click();
+    await settle(12);
+    const p = w.document.getElementById('panelCommunication');
+    expect(p.textContent).toContain('With a usable email');
+    btn(p, 'Send emails').click();
+    await settle(12);
+    const sels = p.querySelectorAll('select');
+    choose(sels[0], 'Result · Result published');
+    choose(sels[1], 'Talent Test');
+    btn(p, 'Prepare').click();
+    await settle(16);
+    expect(p.textContent).toContain('1 email ready to send');
+    expect(p.textContent).toContain('No email address');
+    expect(p.textContent).toContain('Marks: 6 out of 6');
+    btn(p, 'Confirm and queue 1 email').click();
+    await settle(16);
+    expect(p.textContent).toContain('1 sent');
+    expect(b.inspect.sentMail.map(m => m.to)).toEqual(['parent1@example.invalid']);
+
+    ctx.api('groups.save', { name: 'State group', link: 'https://chat.whatsapp.com/AbC123', level: 'STATE', examId: E }, admin);
+    btn(p, 'Groups').click();
+    await settle(12);
+    btn(p, 'Prepare message').click();
+    await settle(4);
+    choose(p.querySelector('select[aria-label="Template"]'), 'Results published (group)');
+    Array.from(p.querySelectorAll('button')).find(x => x.textContent === 'Prepare').click();
+    await settle(12);
+    expect(p.textContent).toContain('results are published');
+    expect(Array.from(p.querySelectorAll('a')).map(a => a.textContent)).toEqual(['Open group', 'Share via WhatsApp']);
   });
 });

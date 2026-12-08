@@ -187,4 +187,10 @@
     .slip .pin { font-size: 20px; font-weight: 700; letter-spacing: 3px; }
   }
   pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; }
+  pre.wrap { font-size: 14px; font-family: inherit; word-break: break-word; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; align-items: end; }
+  .grid > .card { margin: 0; }
+  a.button { display: inline-block; text-decoration: none; border-radius: 6px; font-weight: 600; }
+  a.button.small { padding: 8px 14px; font-size: 14px; }
+  a.button.secondary { background: #fff; color: var(--ink); border: 1px solid var(--line); }
 </style>

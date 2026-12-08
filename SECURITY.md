@@ -136,7 +136,20 @@
   reason, and are recorded; a revoked or superseded certificate cannot be downloaded.
 - Withholding a result suspends its certificates at once; nothing is deleted, so clearing restores them.
 
+## Phase 12 additions
+- Each email is built for one student from that student's records only; the recipient is the student's or the
+  parent's address on file. Previews in the screen mask the address.
+- Group messages may use only common placeholders (checked when the template is saved and again when the
+  message is prepared), so no name, mark, rank or certificate goes to a group.
+- Emails never contain the PIN. Certificate PDFs are attached from Drive only when chosen; links point to the
+  login page and the public verification page, never to a shared Drive file.
+- Template text is escaped when turned into HTML; only https links are made clickable.
+- Batches belong to an area: a district administrator prepares, sees and sends only within their district.
+- Dedupe keys stop repeated sending; sending runs under the script lock; an interrupted send is marked Unknown
+  and never repeated automatically. Daily quota minus a reserve is respected.
+- No WhatsApp API is called; sharing is done by an administrator and recorded as such.
+
 ## Tested
-See `tests/unit/`: 167 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
+See `tests/unit/`: 176 tests (including a simulated-browser run of the main screens) cover login, lockout, OTP, session expiry, logout, organisation isolation
 (reads, writes, updates, API), scope rules, permission denials, input validation, idempotency, rate limits,
 optimistic locking, backup and the trigger guard.

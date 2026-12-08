@@ -22,6 +22,7 @@ var Jobs = (function () {
     defaultsLoaded = true;
     register('nightly-backup', function (ctx) { return Backup.nightly(ctx); }, { atHour: Config.get('BACKUP_HOUR') });
     register('audit-flush', function () { return { processed: Audit.flushPending(), done: true }; }, { everyHour: true });
+    register('email-queue', function (ctx) { return Comms.job(ctx); }, { everyHour: true });
   }
 
   function triggerMinutesKey() { return 'trigger_ms:' + Utils.today(); }
